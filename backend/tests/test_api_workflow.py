@@ -45,8 +45,10 @@ def test_interactive_paper_trading_workflow_and_persistence_across_restart(tmp_p
 
         legends_resp = client.get("/api/v1/strategies/legends", headers=headers)
         assert legends_resp.status_code == 200
-        assert len(legends_resp.json()) == 19
-        assert all(item["status"] == "NOT_IMPLEMENTED" for item in legends_resp.json())
+        legends_by_code = {item["code"]: item["status"] for item in legends_resp.json()}
+        assert len(legends_by_code) == 19
+        assert legends_by_code["minervini"] == "IMPLEMENTED"
+        assert sum(1 for status in legends_by_code.values() if status == "NOT_IMPLEMENTED") == 18
 
         # 3. Ingest labelled sample market data and scan instruments
         ingest_resp = client.post("/api/v1/market-data/ingest-sample", headers=headers)

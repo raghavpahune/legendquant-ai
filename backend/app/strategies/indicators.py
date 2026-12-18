@@ -1,10 +1,140 @@
-"""Indicator math on decimals. Windows use only the bars passed in."""
+"""Indicator math on decimals. Windows use only the bars passed in (zero look-ahead)."""
 
+from collections.abc import Sequence
 from decimal import Decimal
 
+from app.core.money import to_decimal
+from app.market_data.bars import Bar
 
-def simple_moving_average(values: list[Decimal], period: int) -> Decimal | None:
+
+def _as_decimal_series(values: Sequence[Decimal], *, name: str = "value") -> list[Decimal]:
+    return [to_decimal(v, name=name) for v in values]
+
+
+def simple_moving_average(values: Sequence[Decimal], period: int) -> Decimal | None:
+    """Compute exact Decimal simple moving average over the trailing `period` items."""
     if period <= 0 or len(values) < period:
         return None
-    window = values[-period:]
+    window = _as_decimal_series(values[-period:], name="sma_value")
     return sum(window, Decimal("0")) / Decimal(period)
+
+
+def simple_moving_average_series(
+    values: Sequence[Decimal], period: int
+) -> list[Decimal | None]:
+    """Compute an O(N) sequence of trailing SMAs aligned one-to-one with `values`."""
+    if period <= 0:
+        return [None for _ in values]
+    cleaned = _as_decimal_series(values, name="sma_value")
+    out: list[Decimal | None] = [None] * len(cleaned)
+    if len(cleaned) < period:
+        return out
+
+    running_sum = sum(cleaned[:period], Decimal("0"))
+    divisor = Decimal(period)
+    out[period - 1] = running_sum / divisor
+    for idx in range(period, len(cleaned)):
+        running_sum = running_sum + cleaned[idx] - cleaned[idx - period]
+        out[idx] = running_sum / divisor
+    return out
+
+
+def exponential_moving_average(
+    values: Sequence[Decimal], period: int
+) -> Decimal | None:
+    """Compute exact Decimal EMA seeded with the initial `period` SMA."""
+    if period <= 0 or len(values) < period:
+        return None
+    cleaned = _as_decimal_series(values, name="ema_value")
+    alpha = Decimal("2") / Decimal(period + 1)
+    one_minus_alpha = Decimal("1") - alpha
+    ema = sum(cleaned[:period], Decimal("0")) / Decimal(period)
+    for item in cleaned[period:]:
+        ema = (item * alpha) + (ema * one_minus_alpha)
+    return ema
+
+
+def rolling_high(values: Sequence[Decimal], period: int) -> Decimal | None:
+    """Return the maximum finite Decimal in the trailing `period` items."""
+    if period <= 0 or len(values) < period:
+        return None
+    return max(_as_decimal_series(values[-period:], name="high_value"))
+
+
+def rolling_low(values: Sequence[Decimal], period: int) -> Decimal | None:
+    """Return the minimum finite Decimal in the trailing `period` items."""
+    if period <= 0 or len(values) < period:
+        return None
+    return min(_as_decimal_series(values[-period:], name="low_value"))
+
+
+def percentage_return(start: Decimal, end: Decimal) -> Decimal | None:
+    """Return `(end - start) / start` if `start > 0`, else `None`."""
+    s = to_decimal(start, name="start_price")
+    e = to_decimal(end, name="end_price")
+    if s <= Decimal("0"):
+        return None
+    return (e - s) / s
+
+
+def weighted_relative_strength_return(closes: Sequence[Decimal]) -> Decimal | None:
+    """Compute IBD-style 4-quarter weighted performance return across trailing 252 bars.
+
+    Weights: 40% trailing 63 bars (~3M) + 20% 126 bars (~6M) + 20% 189 bars (~9M)
+    + 20% 252 bars (~12M). Returns None if fewer than 252 bars exist so long-horizon
+    RS is never silently approximated from shorter windows.
+    """
+    if len(closes) < 252:
+        return None
+    cleaned = _as_decimal_series(closes[-252:], name="rs_close")
+    end_close = cleaned[-1]
+    horizons: tuple[tuple[int, Decimal], ...] = (
+        (63, Decimal("0.4")),
+        (126, Decimal("0.2")),
+        (189, Decimal("0.2")),
+        (252, Decimal("0.2")),
+    )
+    weighted = Decimal("0")
+    for lookback, weight in horizons:
+        start_close = cleaned[-lookback]
+        ret = percentage_return(start_close, end_close)
+        if ret is None:
+            return None
+        weighted += ret * weight
+    return weighted
+
+
+def compute_rs_percentile(
+    target_return: Decimal, peer_returns: Sequence[Decimal]
+) -> Decimal:
+    """Rank `target_return` against `peer_returns` into an integer-scale percentile in [0, 99]."""
+    target = to_decimal(target_return, name="target_return")
+    cleaned_peers = _as_decimal_series(peer_returns, name="peer_return")
+    if not cleaned_peers:
+        raise ValueError("peer_returns must contain at least one finite return")
+    beats_or_ties = sum(1 for r in cleaned_peers if r <= target)
+    percentile = (Decimal(beats_or_ties) / Decimal(len(cleaned_peers))) * Decimal("99")
+    return percentile.quantize(Decimal("0.01"))
+
+
+def average_percentage_range(bars: Sequence[Bar], window: int) -> Decimal | None:
+    """Compute average `(high - low) / close` percentage range over the trailing `window` bars."""
+    if window <= 0 or len(bars) < window:
+        return None
+    total = Decimal("0")
+    for bar in bars[-window:]:
+        close_d = to_decimal(bar.close, name="close")
+        if close_d <= Decimal("0"):
+            return None
+        high_d = to_decimal(bar.high, name="high")
+        low_d = to_decimal(bar.low, name="low")
+        total += (high_d - low_d) / close_d
+    return total / Decimal(window)
+
+
+def highest_high_prior(bars: Sequence[Bar], lookback: int) -> Decimal | None:
+    """Return the highest `bar.high` across the `lookback` bars strictly before `bars[-1]`."""
+    if lookback <= 0 or len(bars) < lookback + 1:
+        return None
+    prior_slice = bars[-(lookback + 1) : -1]
+    return max(to_decimal(bar.high, name="high") for bar in prior_slice)

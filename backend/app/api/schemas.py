@@ -166,11 +166,84 @@ class LegendStatusResponse(BaseModel):
     status: str
 
 
+class RuleCheckResponse(BaseModel):
+    code: str
+    description: str
+    passed: bool
+    observed: str
+    threshold: str
+    category: str
+    status: str
+
+
+class PositionSizingInputsResponse(BaseModel):
+    suggested_entry_price: Decimal
+    stop_loss_price: Decimal
+    stop_fraction: Decimal
+    risk_per_share: Decimal
+    target_price: Decimal | None
+    notes: str
+
+
+class StrategyCatalogItemResponse(BaseModel):
+    code: str
+    name: str
+    version: str
+    origin: str
+    classification: str
+    status: str
+    required_bars: int
+    published_methodology: str
+    algorithmic_interpretation: str
+    required_data: list[str]
+    configurable_parameters: dict[str, dict[str, str]]
+    entry_conditions_summary: str
+    exit_conditions_summary: str
+    stop_loss_logic: str
+    risk_profile: str
+    known_limitations: list[str]
+    live_trading_enabled: bool
+
+
+class StrategyEvaluateRequest(StrictModel):
+    instrument_id: str = Field(min_length=1)
+    strategy_code: str = Field(default="minervini", min_length=1, max_length=64)
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    benchmark_instrument_id: str | None = None
+    require_relative_strength: bool = True
+    enable_vcp_filter: bool = False
+    enable_breakout_filter: bool = False
+
+
+class StrategyEvaluateResponse(BaseModel):
+    strategy_code: str
+    symbol: str
+    exchange: str
+    timeframe: str
+    bar_time: str
+    signal_id: str
+    action: str
+    entry_conditions_met: bool
+    exit_conditions_met: bool
+    stop_loss_price: Decimal | None
+    sizing_inputs: PositionSizingInputsResponse | None
+    confidence_score: Decimal | None
+    explanation: str
+    data_issues: list[str]
+    is_duplicate: bool
+    indicators: dict[str, Decimal | int | str | None]
+    rule_checks: list[RuleCheckResponse]
+
+
 # --- Signals ---
 class SignalGenerateRequest(StrictModel):
     instrument_id: str = Field(min_length=1)
     strategy_code: str = Field(default="sample_sma_volume", min_length=1, max_length=64)
     timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    benchmark_instrument_id: str | None = None
+    require_relative_strength: bool = True
+    enable_vcp_filter: bool = False
+    enable_breakout_filter: bool = False
 
 
 class SignalResponse(OrmResponse):
@@ -232,7 +305,7 @@ class OrderCreateRequest(StrictModel):
     requested_quantity: int = Field(gt=0)
     signal_id: str | None = None
     risk_decision_id: str | None = None
-    strategy_code: str = Field(default="sample_sma_volume", min_length=1, max_length=64)
+    strategy_code: str | None = Field(default=None, min_length=1, max_length=64)
     timeframe: str = Field(default="1d", min_length=1, max_length=8)
     limit_price: Decimal | None = Field(default=None, gt=Decimal("0"))
     stop_price: Decimal | None = Field(default=None, gt=Decimal("0"))

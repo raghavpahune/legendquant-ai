@@ -11,7 +11,15 @@ from collections import deque
 from collections.abc import Sequence
 from decimal import Decimal
 
+from app.core.money import price
 from app.market_data.bars import Bar
+from app.strategies.framework import (
+    BaseStrategy,
+    RuleCheck,
+    StrategyClassification,
+    StrategyEvaluationInput,
+    StrategyMetadata,
+)
 from app.strategies.indicators import simple_moving_average
 
 STRATEGY_CODE = "sample_sma_volume"
@@ -49,3 +57,156 @@ def close_below_average(bars: Sequence[Bar], period: int = PERIOD) -> bool:
     if current_average is None:
         return False
     return closes[-1] < current_average
+
+
+class SampleSmaVolumeStrategy(BaseStrategy):
+    """Framework adapter preserving the Phase 1-3 experimental SMA/volume rule."""
+
+    def __init__(
+        self,
+        *,
+        period: int = PERIOD,
+        stop_fraction: Decimal = Decimal("0.02"),
+    ) -> None:
+        if period <= 0:
+            raise ValueError("period must be >= 1")
+        if not (Decimal("0") < stop_fraction < Decimal("1")):
+            raise ValueError("stop_fraction must be in (0, 1)")
+        self._period = period
+        self._stop_fraction = stop_fraction
+
+    @property
+    def metadata(self) -> StrategyMetadata:
+        return StrategyMetadata(
+            code=STRATEGY_CODE,
+            name=STRATEGY_NAME,
+            version="1.0.0",
+            origin="Internal Experimental Baseline (Not a named investor)",
+            classification=StrategyClassification.EXPERIMENTAL,
+            status="experimental",
+            required_bars=self._period + 1,
+            published_methodology="None — internal vertical-slice experimental fixture rule.",
+            algorithmic_interpretation=(
+                f"Requires previous close <= SMA({self._period})[t-1], current close > "
+                f"SMA({self._period})[t], and volume > {self._period}-bar average volume."
+            ),
+            required_data=("Daily or intraday chronological OHLCV bars",),
+            configurable_parameters={
+                "period": {"default": str(PERIOD), "description": "SMA lookback window"},
+                "stop_fraction": {"default": "0.02", "description": "Fixed stop fraction"},
+            },
+            entry_conditions_summary=f"Close crosses above SMA({self._period}) on above-average volume.",
+            exit_conditions_summary=f"Close falls below SMA({self._period}) or protective stop hit.",
+            stop_loss_logic=f"Fixed percentage stop {self._stop_fraction} below entry close.",
+            risk_profile="Experimental baseline fixture; not research-validated.",
+            known_limitations=(
+                "Synthetic fixture baseline only; not based on published institutional research.",
+                "Short 10-bar window creates frequent whipsaws in range-bound markets.",
+            ),
+        )
+
+    def compute_indicators(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar],  # noqa: ARG002
+        eval_input: StrategyEvaluationInput,  # noqa: ARG002
+    ) -> dict[str, Decimal | int | str | None]:
+        closes = [b.close for b in bars[-(self._period + 1) :]]
+        volumes = [Decimal(b.volume) for b in bars[-self._period :]]
+        prev_sma = simple_moving_average(closes[:-1], self._period)
+        curr_sma = simple_moving_average(closes, self._period)
+        avg_vol = simple_moving_average(volumes, self._period)
+        return {
+            "close": bars[-1].close,
+            "prev_close": closes[-2],
+            "prev_sma": price(prev_sma) if prev_sma is not None else None,
+            "sma": price(curr_sma) if curr_sma is not None else None,
+            "volume": bars[-1].volume,
+            "avg_volume": avg_vol.quantize(Decimal("0.01")) if avg_vol is not None else None,
+        }
+
+    def evaluate_entry(
+        self,
+        bars: Sequence[Bar],
+        indicators: dict[str, Decimal | int | str | None],
+        eval_input: StrategyEvaluationInput,  # noqa: ARG002
+    ) -> tuple[bool, list[RuleCheck]]:
+        prev_close = indicators["prev_close"]
+        curr_close = indicators["close"]
+        prev_sma = indicators["prev_sma"]
+        curr_sma = indicators["sma"]
+        vol = bars[-1].volume
+        avg_vol = indicators["avg_volume"]
+
+        assert isinstance(prev_close, Decimal)
+        assert isinstance(curr_close, Decimal)
+        assert isinstance(prev_sma, Decimal)
+        assert isinstance(curr_sma, Decimal)
+        assert isinstance(avg_vol, Decimal)
+
+        crossed = prev_close <= prev_sma and curr_close > curr_sma
+        vol_ok = Decimal(vol) > avg_vol
+        checks = [
+            RuleCheck(
+                code="sma_bullish_cross",
+                description=f"Close crosses above SMA({self._period})",
+                passed=crossed,
+                observed=f"prev={prev_close} (SMA={prev_sma}), curr={curr_close} (SMA={curr_sma})",
+                threshold="prev <= prev_SMA and curr > curr_SMA",
+                status="PASS" if crossed else "FAIL",
+            ),
+            RuleCheck(
+                code="volume_above_average",
+                description=f"Volume exceeds {self._period}-bar average",
+                passed=vol_ok,
+                observed=str(vol),
+                threshold=f"> {avg_vol}",
+                status="PASS" if vol_ok else "FAIL",
+            ),
+        ]
+        return crossed and vol_ok, checks
+
+    def evaluate_exit(
+        self,
+        bars: Sequence[Bar],
+        indicators: dict[str, Decimal | int | str | None],
+        eval_input: StrategyEvaluationInput,
+    ) -> tuple[bool, list[RuleCheck]]:
+        curr_close = bars[-1].close
+        curr_sma = indicators["sma"]
+        assert isinstance(curr_sma, Decimal)
+        stop_hit = (
+            eval_input.open_stop_price is not None
+            and curr_close <= eval_input.open_stop_price
+        )
+        below_sma = curr_close < curr_sma
+        checks = [
+            RuleCheck(
+                code="protective_stop_hit",
+                description="Close breached protective stop price",
+                passed=stop_hit,
+                observed=str(curr_close),
+                threshold=f"<= {eval_input.open_stop_price}" if eval_input.open_stop_price else "N/A",
+                category="exit_rule",
+                status="PASS" if stop_hit else "FAIL",
+            ),
+            RuleCheck(
+                code="close_below_sma",
+                description=f"Close fell below SMA({self._period})",
+                passed=below_sma,
+                observed=str(curr_close),
+                threshold=f"< {curr_sma}",
+                category="exit_rule",
+                status="PASS" if below_sma else "FAIL",
+            ),
+        ]
+        return stop_hit or below_sma, checks
+
+    def compute_stop_loss(
+        self,
+        bars: Sequence[Bar],
+        indicators: dict[str, Decimal | int | str | None],  # noqa: ARG002
+        eval_input: StrategyEvaluationInput,  # noqa: ARG002
+    ) -> tuple[Decimal | None, Decimal | None, str]:
+        stop_px = price(bars[-1].close * (Decimal("1") - self._stop_fraction))
+        return stop_px, None, f"Experimental fixed {self._stop_fraction:.2%} stop below close"

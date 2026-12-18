@@ -6,13 +6,13 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
 
 ---
 
-## Current Repository Status (Phase 3)
+## Current Repository Status (Phase 4B)
 
 - **Implemented & Verified:**
   - Decimal financial math (`backend/app/core/money.py`) rejecting binary floats, `NaN`, `Infinity`, and negative prices/fees.
   - Multi-secret & DB-credential log redaction (`backend/app/core/logging.py`) and fail-closed `API_TOKEN` config check (`backend/app/core/config.py`).
   - Market-data OHLC, `Asia/Kolkata` timezone-normalized timestamp, and exchange-holiday-aware series validation (`backend/app/market_data/quality.py`, `sample.py`).
-  - Experimental `sample_sma_volume` crossover signal (`backend/app/strategies/sample_sma.py`) and `simple_moving_average` (`indicators.py`).
+  - Causal Strategy Framework (`backend/app/strategies/framework.py`, `registry.py`), extended `Decimal` indicators (`indicators.py`), experimental `sample_sma_volume` baseline (`sample_sma.py`), and `minervini` Mark Minervini Trend Template (`backend/app/strategies/legends/minervini.py`).
   - Risk engine (`backend/app/risk/engine.py`) with persistent high-water-mark drawdown, `Asia/Kolkata` daily-loss tracking, parameter validation, and separated bar/signal/order deduplication.
   - Paper-trading simulator (`backend/app/execution/paper/simulator.py`) with symmetric buy/sell liquidity participation limits, partial fills/exits, open-position & order/cost accounting, conservative intrabar stop-before-target ambiguity handling, and same-bar re-entry prevention.
   - Hardened SQLAlchemy models (`backend/app/models/tables.py`) using `Numeric` precision, `UTCDateTime`, paper-only check constraints, and account-scoped uniqueness (`docs/DATABASE_SCHEMA.md`).
@@ -22,7 +22,7 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
   - React + Vite + TypeScript frontend (`frontend/`) with all 11 working views connected to FastAPI endpoints and full step-by-step paper trading workflow.
   - Automated backend `pytest` suite (`backend/tests/`), frontend Vitest suite (`frontend/src/test/`), and Chrome Playwright E2E workflow (`frontend/e2e/test_browser_workflow.py`).
 - **Planned for Future Phases (Not Yet Implemented):**
-  - Broker market-data clients (`KiteConnectProvider`, `UpstoxProvider`) & strategy research modules (`strategies/legends/`)
+  - Broker market-data clients (`KiteConnectProvider`, `UpstoxProvider`) & remaining 18 strategy research modules in `strategies/legends/` (`oneil`, `weinstein`, etc.)
   - Machine-learning / reinforcement-learning workflows
   - Live trading remains strictly disabled (`live_order_routing_enabled() == False`, `is_paper = 1`).
 
@@ -95,7 +95,7 @@ Open `http://127.0.0.1:5173` and enter the matching `API_TOKEN` when prompted.
 
 ### 3. Automated Tests & Production Build
 ```powershell
-# Backend (82 tests)
+# Backend regression suite
 .\.venv\Scripts\pytest.exe -v
 
 # Frontend unit tests & build
@@ -108,7 +108,9 @@ cd ..
 python frontend\e2e\test_browser_workflow.py
 ```
 
-For schema details, migration commands, and transaction guarantees see:
+For schema, migration, transaction, and strategy documentation see:
 - [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md)
 - [`docs/DATABASE_MIGRATIONS.md`](docs/DATABASE_MIGRATIONS.md)
 - [`docs/PERSISTENCE_ARCHITECTURE.md`](docs/PERSISTENCE_ARCHITECTURE.md)
+- [`docs/STRATEGY_FRAMEWORK.md`](docs/STRATEGY_FRAMEWORK.md)
+- [`docs/strategies/MINERVINI_TREND_TEMPLATE.md`](docs/strategies/MINERVINI_TREND_TEMPLATE.md)

@@ -28,6 +28,7 @@ from app.services.paper_execution import (
     InstrumentScanItem,
     close_open_position,
     evaluate_entry_risk_for_account,
+    evaluate_strategy_for_instrument,
     execute_paper_order,
     generate_signals_for_instrument,
     scan_instruments,
@@ -48,7 +49,12 @@ from app.services.risk_decisions import (
     update_risk_limits,
 )
 from app.services.signals import record_signal
-from app.services.strategies import ensure_sample_strategy, get_or_create_strategy
+from app.services.strategies import (
+    ensure_sample_strategy,
+    ensure_strategy_for_code,
+    get_or_create_strategy,
+    seed_available_strategies,
+)
 
 __all__ = [
     "DEMO_ACCOUNT_NAME",
@@ -69,7 +75,9 @@ __all__ = [
     "credit_from_sell",
     "debit_for_buy",
     "ensure_sample_strategy",
+    "ensure_strategy_for_code",
     "evaluate_entry_risk_for_account",
+    "evaluate_strategy_for_instrument",
     "execute_paper_order",
     "generate_signals_for_instrument",
     "get_account",
@@ -93,6 +101,7 @@ __all__ = [
     "reset_demo_account",
     "run_paper_trading_workflow",
     "scan_instruments",
+    "seed_available_strategies",
     "submit_paper_order",
     "to_domain_limits",
     "update_order_status",

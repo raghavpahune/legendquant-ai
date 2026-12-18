@@ -69,7 +69,7 @@ export function StrategyLibraryPage({
       <div className="card">
         <h3 className="card-title">Named Investor Research Modules ({legends.length})</h3>
         <p style={{ marginTop: 0, fontSize: 13, color: '#475569' }}>
-          Honesty check: none of the named investor modules below produce signals or orders in this build.
+          Only modules marked IMPLEMENTED run signal generation (paper-only; never live orders). NOT_IMPLEMENTED modules remain disabled placeholders.
         </p>
         <div className="table-wrap">
           <table>
@@ -83,7 +83,11 @@ export function StrategyLibraryPage({
               {legends.map((item) => (
                 <tr key={item.code}>
                   <td className="mono">{item.code}</td>
-                  <td><span className="badge badge-muted">{item.status}</span></td>
+                  <td>
+                    <span className={`badge ${item.status === 'IMPLEMENTED' ? 'badge-ok' : 'badge-muted'}`}>
+                      {item.status}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>

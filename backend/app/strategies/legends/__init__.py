@@ -1,7 +1,14 @@
-"""Named research modules. None of these produce orders in this build."""
+"""Named research modules.
+
+Only modules explicitly verified with signal-generation tests are marked IMPLEMENTED.
+All remaining modules stay NOT_IMPLEMENTED and produce no signals or orders.
+"""
+
+from app.strategies.framework import StrategyEvaluationInput, StrategySignalResult
+from app.strategies.legends.minervini import MinerviniTrendTemplateStrategy
 
 LEGEND_STATUS = {
-    "minervini": "NOT_IMPLEMENTED",
+    "minervini": "IMPLEMENTED",
     "oneil": "NOT_IMPLEMENTED",
     "ryan": "NOT_IMPLEMENTED",
     "weinstein": "NOT_IMPLEMENTED",
@@ -23,8 +30,16 @@ LEGEND_STATUS = {
 }
 
 
-def run_legend(name: str) -> None:
+def run_legend(
+    name: str, eval_input: StrategyEvaluationInput | None = None
+) -> StrategySignalResult:
     key = name.strip().lower()
     if key not in LEGEND_STATUS:
         raise KeyError(f"Unknown research module: {name}")
-    raise NotImplementedError(f"{key} is not implemented. No signal was generated.")
+    if LEGEND_STATUS[key] != "IMPLEMENTED":
+        raise NotImplementedError(f"{key} is not implemented. No signal was generated.")
+    if eval_input is None:
+        raise ValueError(f"eval_input is required to run implemented module '{key}'.")
+    if key == "minervini":
+        return MinerviniTrendTemplateStrategy().evaluate(eval_input)
+    raise NotImplementedError(f"{key} dispatcher is not configured.")

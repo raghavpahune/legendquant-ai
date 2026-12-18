@@ -33,8 +33,14 @@ from app.services.portfolio import credit_from_sell, debit_for_buy, get_portfoli
 from app.services.positions import close_or_reduce_position, get_open_position, open_position
 from app.services.risk_decisions import record_risk_decision, to_domain_limits
 from app.services.signals import record_signal
-from app.services.strategies import ensure_sample_strategy
+from app.services.strategies import ensure_sample_strategy, ensure_strategy_for_code
+from app.strategies.framework import StrategyEvaluationInput, StrategySignalResult
 from app.strategies.indicators import simple_moving_average
+from app.strategies.legends.minervini import (
+    MinerviniParameters,
+    STRATEGY_CODE as MINERVINI_CODE,
+)
+from app.strategies.registry import get_strategy
 from app.strategies.sample_sma import PERIOD, STRATEGY_CODE, bullish_cross, close_below_average
 
 
@@ -120,43 +126,133 @@ def scan_instruments(
     return results
 
 
+def _resolve_benchmark_bars(
+    session: Session,
+    *,
+    benchmark_instrument_id: str | None,
+    timeframe: str,
+) -> list | None:
+    if benchmark_instrument_id is None:
+        return None
+    bench = session.get(Instrument, benchmark_instrument_id)
+    if bench is None:
+        raise LookupError(f"Benchmark instrument not found: {benchmark_instrument_id}")
+    bench_bars = load_candles_as_bars(session, instrument=bench, timeframe=timeframe)
+    bench_issues = series_issues(bench_bars)
+    if bench_issues:
+        raise ValueError(f"Invalid benchmark market-data series: {'; '.join(bench_issues)}")
+    return bench_bars
+
+
+def evaluate_strategy_for_instrument(
+    session: Session,
+    *,
+    instrument_id: str,
+    strategy_code: str = STRATEGY_CODE,
+    timeframe: str = "1d",
+    benchmark_instrument_id: str | None = None,
+    require_relative_strength: bool = True,
+    enable_vcp_filter: bool = False,
+    enable_breakout_filter: bool = False,
+) -> StrategySignalResult:
+    """Evaluate the latest bar of persisted instrument candles using the strategy framework."""
+    inst = session.get(Instrument, instrument_id)
+    if inst is None:
+        raise LookupError(f"Instrument not found: {instrument_id}")
+
+    bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+    bench_bars = _resolve_benchmark_bars(
+        session, benchmark_instrument_id=benchmark_instrument_id, timeframe=timeframe
+    )
+    key = strategy_code.strip().lower()
+    if key == MINERVINI_CODE:
+        strat = get_strategy(
+            key,
+            minervini_params=MinerviniParameters(
+                require_relative_strength=require_relative_strength,
+                enable_vcp_filter=enable_vcp_filter,
+                enable_breakout_filter=enable_breakout_filter,
+            ),
+        )
+    else:
+        strat = get_strategy(key)
+
+    return strat.evaluate(StrategyEvaluationInput(bars=bars, benchmark_bars=bench_bars))
+
+
 def generate_signals_for_instrument(
     session: Session,
     *,
     instrument_id: str,
     strategy_code: str = STRATEGY_CODE,
     timeframe: str = "1d",
+    benchmark_instrument_id: str | None = None,
+    require_relative_strength: bool = True,
+    enable_vcp_filter: bool = False,
+    enable_breakout_filter: bool = False,
 ) -> list[Signal]:
-    """Evaluate persisted candles chronologically and persist any newly detected signals."""
-    if strategy_code != STRATEGY_CODE:
+    """Evaluate persisted candles chronologically and persist any newly detected buy signals."""
+    key = strategy_code.strip().lower()
+    if key not in {STRATEGY_CODE, MINERVINI_CODE}:
         raise ValueError(f"Strategy '{strategy_code}' is not implemented for live/paper signal generation.")
 
     inst = session.get(Instrument, instrument_id)
     if inst is None:
         raise LookupError(f"Instrument not found: {instrument_id}")
 
-    strategy = ensure_sample_strategy(session)
     bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
     issues = series_issues(bars)
     if issues:
         raise ValueError(f"Cannot generate signals on invalid series: {'; '.join(issues)}")
 
-    generated: list[Signal] = []
-    for idx in range(PERIOD, len(bars)):
-        window = bars[max(0, idx - PERIOD) : idx + 1]
-        bar = bars[idx]
-        if bullish_cross(window):
+    if key == STRATEGY_CODE:
+        strategy = ensure_sample_strategy(session)
+        generated: list[Signal] = []
+        for idx in range(PERIOD, len(bars)):
+            window = bars[max(0, idx - PERIOD) : idx + 1]
+            bar = bars[idx]
+            if bullish_cross(window):
+                sig, _created = record_signal(
+                    session,
+                    strategy_id=strategy.id,
+                    instrument_id=inst.id,
+                    timeframe=timeframe,
+                    bar_time=bar.bar_time,
+                    direction="buy",
+                    explanation=(
+                        f"Experimental {strategy.code}: close ({bar.close}) crossed above SMA({PERIOD}) "
+                        f"with volume ({bar.volume}) above {PERIOD}-bar average."
+                    ),
+                    allow_existing=True,
+                )
+                generated.append(sig)
+        return generated
+
+    strategy = ensure_strategy_for_code(session, key)
+    bench_bars = _resolve_benchmark_bars(
+        session, benchmark_instrument_id=benchmark_instrument_id, timeframe=timeframe
+    )
+    strat = get_strategy(
+        key,
+        minervini_params=MinerviniParameters(
+            require_relative_strength=require_relative_strength,
+            enable_vcp_filter=enable_vcp_filter,
+            enable_breakout_filter=enable_breakout_filter,
+        ),
+    )
+    results = strat.evaluate_series(bars, benchmark_bars=bench_bars, track_positions=True)
+    generated = []
+    for res in results:
+        if res.action.value == "BUY":
             sig, _created = record_signal(
                 session,
                 strategy_id=strategy.id,
                 instrument_id=inst.id,
                 timeframe=timeframe,
-                bar_time=bar.bar_time,
+                bar_time=res.bar_time,
                 direction="buy",
-                explanation=(
-                    f"Experimental {strategy.code}: close ({bar.close}) crossed above SMA({PERIOD}) "
-                    f"with volume ({bar.volume}) above {PERIOD}-bar average."
-                ),
+                explanation=res.explanation,
+                probability=res.confidence_score,
                 allow_existing=True,
             )
             generated.append(sig)
@@ -191,6 +287,8 @@ def evaluate_entry_risk_for_account(
             raise LookupError(f"Signal not found: {signal_id}")
         if sig_row.instrument_id != instrument_id:
             raise ValueError("Signal belongs to a different instrument.")
+        if sig_row.direction != "buy":
+            raise ValueError("Entry risk evaluation requires a buy signal.")
         timeframe = sig_row.timeframe
         sig_time_str = sig_row.bar_time.astimezone(timezone.utc).isoformat()
 
@@ -301,7 +399,7 @@ def submit_paper_order(
     requested_quantity: int,
     signal_id: str | None = None,
     risk_decision_id: str | None = None,
-    strategy_code: str = STRATEGY_CODE,
+    strategy_code: str | None = None,
     timeframe: str = "1d",
     limit_price: Decimal | None = None,
     stop_price: Decimal | None = None,
@@ -316,11 +414,24 @@ def submit_paper_order(
         raise LookupError(f"Instrument not found: {instrument_id}")
 
     signal_time: datetime | None = None
+    resolved_strategy = strategy_code.strip() if strategy_code else None
     if signal_id is not None:
         sig = session.get(Signal, signal_id)
         if sig is None:
             raise LookupError(f"Signal not found: {signal_id}")
+        if sig.instrument_id != instrument_id:
+            raise ValueError("Signal belongs to a different instrument.")
         signal_time = sig.bar_time
+        sig_strat = session.get(StrategyDefinition, sig.strategy_id)
+        if sig_strat is not None:
+            if resolved_strategy is not None and resolved_strategy != sig_strat.code:
+                raise ValueError(
+                    f"Order strategy_code '{resolved_strategy}' does not match signal strategy '{sig_strat.code}'."
+                )
+            resolved_strategy = sig_strat.code
+
+    if not resolved_strategy:
+        resolved_strategy = STRATEGY_CODE
 
     order = create_order(
         session,
@@ -328,7 +439,7 @@ def submit_paper_order(
         instrument_id=instrument_id,
         signal_id=signal_id,
         risk_decision_id=risk_decision_id,
-        strategy_code=strategy_code,
+        strategy_code=resolved_strategy,
         timeframe=timeframe,
         signal_time=signal_time,
         side=side,

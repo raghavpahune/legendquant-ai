@@ -39,5 +39,9 @@ def generate_signals(
         instrument_id=payload.instrument_id,
         strategy_code=payload.strategy_code,
         timeframe=payload.timeframe,
+        benchmark_instrument_id=payload.benchmark_instrument_id,
+        require_relative_strength=payload.require_relative_strength,
+        enable_vcp_filter=payload.enable_vcp_filter,
+        enable_breakout_filter=payload.enable_breakout_filter,
     )
     return [SignalResponse.model_validate(row) for row in rows]
