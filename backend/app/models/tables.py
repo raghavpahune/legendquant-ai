@@ -1,0 +1,402 @@
+"""SQLAlchemy models for the paper-trading slice.
+
+All financial quantities use SQLAlchemy `Numeric` (exact Decimal in Python), and all
+timestamps use `UTCDateTime` (timezone-aware UTC in Python and PostgreSQL, canonical
+UTC timestamps in SQLite). Planned Phase 3+ entities (users, backtests, live feeds,
+ML runs) are documented in docs/DATABASE_SCHEMA.md and are not created prematurely.
+"""
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from uuid import uuid4
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    TypeDecorator,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base
+
+
+def _id() -> str:
+    return str(uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class UTCDateTime(TypeDecorator):
+    """Timezone-aware UTC DateTime that preserves UTC tzinfo across SQLite and PostgreSQL."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | str | None, dialect) -> datetime | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            parsed = datetime.fromisoformat(value.strip())
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                raise ValueError(f"UTCDateTime requires timezone-aware datetime, got {value!r}")
+            return parsed.astimezone(timezone.utc)
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"UTCDateTime requires timezone-aware datetime, got {value!r}")
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value: datetime | str | None, dialect) -> datetime | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None:
+                return parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc)
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+
+PRICE_NUMERIC = Numeric(18, 4, asdecimal=True)
+MONEY_NUMERIC = Numeric(18, 2, asdecimal=True)
+FRACTION_NUMERIC = Numeric(10, 6, asdecimal=True)
+
+
+class Instrument(Base):
+    __tablename__ = "instruments"
+    __table_args__ = (
+        UniqueConstraint("symbol", "exchange", name="uq_instrument_symbol_exchange"),
+        CheckConstraint("is_sample IN (0, 1)", name="ck_instruments_is_sample"),
+        CheckConstraint(
+            "provenance IN ('synthetic_sample', 'historical_import', 'broker_feed')",
+            name="ck_instruments_provenance",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
+    is_sample: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    provenance: Mapped[str] = mapped_column(String(32), nullable=False, default="synthetic_sample")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class Candle(Base):
+    __tablename__ = "candles"
+    __table_args__ = (
+        UniqueConstraint(
+            "instrument_id",
+            "timeframe",
+            "bar_time",
+            "source",
+            name="uq_candle_identity",
+        ),
+        Index("ix_candles_lookup", "instrument_id", "timeframe", "bar_time"),
+        CheckConstraint("open > 0 AND high > 0 AND low > 0 AND close > 0", name="ck_candles_positive_prices"),
+        CheckConstraint("high >= low", name="ck_candles_high_ge_low"),
+        CheckConstraint("volume >= 0", name="ck_candles_nonneg_volume"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False, index=True)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False)
+    bar_time: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    open: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    high: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    low: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    close: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    volume: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class StrategyDefinition(Base):
+    __tablename__ = "strategy_definitions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    origin: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    __table_args__ = (
+        CheckConstraint("is_paper = 1", name="ck_accounts_paper_only"),
+        CheckConstraint("account_type IN ('synthetic_demo', 'user_paper')", name="ck_accounts_type"),
+        CheckConstraint("initial_cash > 0", name="ck_accounts_initial_cash_pos"),
+        CheckConstraint("cash >= 0", name="ck_accounts_cash_nonneg"),
+        CheckConstraint("peak_equity >= initial_cash", name="ck_accounts_peak_ge_initial"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    account_type: Mapped[str] = mapped_column(String(32), nullable=False, default="user_paper")
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
+    initial_cash: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    cash: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    peak_equity: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    is_paper: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class RiskLimit(Base):
+    __tablename__ = "risk_limits"
+    __table_args__ = (
+        CheckConstraint("risk_fraction > 0 AND risk_fraction <= 1", name="ck_risk_limits_risk_frac"),
+        CheckConstraint("stop_fraction > 0 AND stop_fraction < 1", name="ck_risk_limits_stop_frac"),
+        CheckConstraint(
+            "max_daily_loss_fraction > 0 AND max_daily_loss_fraction <= 1",
+            name="ck_risk_limits_daily_frac",
+        ),
+        CheckConstraint(
+            "max_drawdown_fraction > 0 AND max_drawdown_fraction <= 1",
+            name="ck_risk_limits_dd_frac",
+        ),
+        CheckConstraint("max_open_positions >= 1", name="ck_risk_limits_max_pos"),
+        CheckConstraint("max_orders_per_run >= 1", name="ck_risk_limits_max_orders"),
+        CheckConstraint("kill_switch IN (0, 1)", name="ck_risk_limits_kill_switch"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), unique=True, nullable=False)
+    risk_fraction: Mapped[Decimal] = mapped_column(FRACTION_NUMERIC, nullable=False)
+    stop_fraction: Mapped[Decimal] = mapped_column(FRACTION_NUMERIC, nullable=False)
+    max_daily_loss_fraction: Mapped[Decimal] = mapped_column(FRACTION_NUMERIC, nullable=False)
+    max_drawdown_fraction: Mapped[Decimal] = mapped_column(FRACTION_NUMERIC, nullable=False)
+    max_open_positions: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_orders_per_run: Mapped[int] = mapped_column(Integer, nullable=False)
+    kill_switch: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class Signal(Base):
+    __tablename__ = "signals"
+    __table_args__ = (
+        UniqueConstraint(
+            "strategy_id",
+            "instrument_id",
+            "timeframe",
+            "bar_time",
+            name="uq_signal_identity",
+        ),
+        CheckConstraint("direction IN ('buy', 'sell')", name="ck_signals_direction"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    strategy_id: Mapped[str] = mapped_column(ForeignKey("strategy_definitions.id"), nullable=False)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1d")
+    bar_time: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    direction: Mapped[str] = mapped_column(String(8), nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    probability: Mapped[Decimal | None] = mapped_column(FRACTION_NUMERIC, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class RiskDecision(Base):
+    __tablename__ = "risk_decisions"
+    __table_args__ = (
+        CheckConstraint("verdict IN ('approved', 'rejected')", name="ck_risk_decisions_verdict"),
+        CheckConstraint("quantity >= 0", name="ck_risk_decisions_qty"),
+        CheckConstraint("potential_loss >= 0", name="ck_risk_decisions_pot_loss"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), nullable=False, index=True)
+    signal_id: Mapped[str | None] = mapped_column(ForeignKey("signals.id"), nullable=True, index=True)
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    potential_loss: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00")
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("account_id", "idempotency_key", name="uq_order_account_idempotency"),
+        CheckConstraint("side IN ('buy', 'sell')", name="ck_orders_side"),
+        CheckConstraint(
+            "order_type IN ('market', 'market_cap', 'limit', 'stop')",
+            name="ck_orders_type",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'filled', 'partial', 'rejected', 'expired', 'cancelled')",
+            name="ck_orders_status",
+        ),
+        CheckConstraint("requested_quantity > 0", name="ck_orders_req_qty_pos"),
+        CheckConstraint(
+            "filled_quantity >= 0 AND filled_quantity <= requested_quantity",
+            name="ck_orders_filled_qty_bounds",
+        ),
+        CheckConstraint(
+            "side = 'sell' OR risk_decision_id IS NOT NULL",
+            name="ck_orders_buy_requires_risk_decision",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), nullable=False, index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False, index=True)
+    signal_id: Mapped[str | None] = mapped_column(ForeignKey("signals.id"), nullable=True, index=True)
+    risk_decision_id: Mapped[str | None] = mapped_column(
+        ForeignKey("risk_decisions.id"), nullable=True
+    )
+    strategy_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1d")
+    signal_time: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    order_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    requested_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    filled_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    limit_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    stop_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    submitted_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class Execution(Base):
+    __tablename__ = "executions"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_executions_qty_pos"),
+        CheckConstraint("price > 0", name="ck_executions_price_pos"),
+        CheckConstraint("fees >= 0", name="ck_executions_fees_nonneg"),
+        CheckConstraint("slippage >= 0", name="ck_executions_slippage_nonneg"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    fees: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    slippage: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    filled_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+
+
+class Position(Base):
+    __tablename__ = "positions"
+    __table_args__ = (
+        Index("ix_positions_account_status", "account_id", "status"),
+        Index(
+            "uq_positions_open_account_instrument_strategy",
+            "account_id",
+            "instrument_id",
+            "strategy_code",
+            unique=True,
+            sqlite_where=text("status = 'open'"),
+            postgresql_where=text("status = 'open'"),
+        ),
+        CheckConstraint("side IN ('long', 'buy')", name="ck_positions_side"),
+        CheckConstraint("status IN ('open', 'closed')", name="ck_positions_status"),
+        CheckConstraint("quantity >= 0", name="ck_positions_qty_nonneg"),
+        CheckConstraint("average_price > 0", name="ck_positions_avg_price_pos"),
+        CheckConstraint("stop_price > 0", name="ck_positions_stop_price_pos"),
+        CheckConstraint(
+            "(status = 'open' AND quantity > 0 AND closed_at IS NULL) "
+            "OR (status = 'closed' AND quantity = 0 AND closed_at IS NOT NULL)",
+            name="ck_positions_state_consistency",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), nullable=False, index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False, index=True)
+    strategy_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    entry_order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)
+    exit_order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    average_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    stop_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    target_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    realized_pnl: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00")
+    )
+
+    entry_order: Mapped[Order | None] = relationship("Order", foreign_keys=[entry_order_id])
+    exit_order: Mapped[Order | None] = relationship("Order", foreign_keys=[exit_order_id])
+
+
+class JournalEntry(Base):
+    __tablename__ = "journal_entries"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            "strategy_code",
+            "symbol",
+            "signal_time",
+            "exit_time",
+            name="uq_journal_signal",
+        ),
+        CheckConstraint("quantity > 0", name="ck_journal_qty_pos"),
+        CheckConstraint("fees >= 0", name="ck_journal_fees_nonneg"),
+        CheckConstraint("slippage >= 0", name="ck_journal_slippage_nonneg"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), nullable=False, index=True)
+    position_id: Mapped[str] = mapped_column(ForeignKey("positions.id"), nullable=False)
+    entry_order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    exit_order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    strategy_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    signal_time: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    entry_time: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    entry_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    exit_time: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    exit_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    stop_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    fees: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    slippage: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    gross_pnl: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    net_pnl: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    exit_reason: Mapped[str] = mapped_column(String(32), nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    fee_schedule: Mapped[str] = mapped_column(String(32), nullable=False)
+    model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    data_source: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id"), nullable=True, index=True)
+    actor: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)

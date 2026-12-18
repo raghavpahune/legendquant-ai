@@ -1,0 +1,114 @@
+# LegendQuant AI
+
+A paper-trading research and simulation platform built around exact `Decimal` financial arithmetic, deterministic OHLC simulation, and explicit risk controls.
+
+> **Safety Notice:** Live broker routing is intentionally disabled (`backend/app/execution/live_disabled.py`). Sample data in `data/sample/lqdemo_daily.csv` is synthetic (`LQDEMO` on `SAMPLE`) and `DEMO_V1` fee/slippage assumptions are non-statutory placeholders.
+
+---
+
+## Current Repository Status (Phase 3)
+
+- **Implemented & Verified:**
+  - Decimal financial math (`backend/app/core/money.py`) rejecting binary floats, `NaN`, `Infinity`, and negative prices/fees.
+  - Multi-secret & DB-credential log redaction (`backend/app/core/logging.py`) and fail-closed `API_TOKEN` config check (`backend/app/core/config.py`).
+  - Market-data OHLC, `Asia/Kolkata` timezone-normalized timestamp, and exchange-holiday-aware series validation (`backend/app/market_data/quality.py`, `sample.py`).
+  - Experimental `sample_sma_volume` crossover signal (`backend/app/strategies/sample_sma.py`) and `simple_moving_average` (`indicators.py`).
+  - Risk engine (`backend/app/risk/engine.py`) with persistent high-water-mark drawdown, `Asia/Kolkata` daily-loss tracking, parameter validation, and separated bar/signal/order deduplication.
+  - Paper-trading simulator (`backend/app/execution/paper/simulator.py`) with symmetric buy/sell liquidity participation limits, partial fills/exits, open-position & order/cost accounting, conservative intrabar stop-before-target ambiguity handling, and same-bar re-entry prevention.
+  - Hardened SQLAlchemy models (`backend/app/models/tables.py`) using `Numeric` precision, `UTCDateTime`, paper-only check constraints, and account-scoped uniqueness (`docs/DATABASE_SCHEMA.md`).
+  - Alembic migration system (`alembic.ini`, `backend/alembic/`, `docs/DATABASE_MIGRATIONS.md`) supporting SQLite batch migrations and PostgreSQL compatibility.
+  - Atomic database persistence services (`backend/app/services/`, `docs/PERSISTENCE_ARCHITECTURE.md`) connecting sample data -> validation -> strategy -> risk -> orders -> executions -> positions -> trade journal -> audit logs.
+  - FastAPI backend (`backend/app/main.py`, `backend/app/api/`) with fail-closed Bearer token auth (`503` when unset, `401` on invalid), sliding-window rate limiting, strict CORS allowlist, security headers, and sanitized error responses.
+  - React + Vite + TypeScript frontend (`frontend/`) with all 11 working views connected to FastAPI endpoints and full step-by-step paper trading workflow.
+  - Automated backend `pytest` suite (`backend/tests/`), frontend Vitest suite (`frontend/src/test/`), and Chrome Playwright E2E workflow (`frontend/e2e/test_browser_workflow.py`).
+- **Planned for Future Phases (Not Yet Implemented):**
+  - Broker market-data clients (`KiteConnectProvider`, `UpstoxProvider`) & strategy research modules (`strategies/legends/`)
+  - Machine-learning / reinforcement-learning workflows
+  - Live trading remains strictly disabled (`live_order_routing_enabled() == False`, `is_paper = 1`).
+
+---
+
+## Risk & Financial Calculation Rules
+
+### Precision & Rounding (`backend/app/core/money.py`)
+- Binary `float`, `bool`, `NaN`, `sNaN`, and `Infinity` inputs are rejected across all financial helpers.
+- Prices (`price()`) require `>= 0` and round to `0.0001` (`ROUND_HALF_UP`).
+- Cash/P&L (`money()`) round to `0.01` (`ROUND_HALF_UP`); non-negative balances/notional/fees enforce `>= 0`.
+- Unit sizing (`floor_units()`) uses `ROUND_FLOOR` and returns `0` when budget or stop distance is `<= 0`.
+
+### High-Water-Mark Drawdown (`backend/app/risk/engine.py`)
+- `RiskState.peak_equity` starts at `initial_cash` and updates whenever account equity exceeds the prior peak.
+- `peak_equity` **never resets** across trading days.
+- `drawdown = (peak_equity - current_equity) / peak_equity`
+- Entries are rejected when `drawdown >= max_drawdown_fraction`.
+
+### Daily-Loss Calculation (`backend/app/risk/engine.py`)
+- Daily baselines reset whenever the bar timestamp's `Asia/Kolkata` calendar date advances:
+  - `session_start_equity` snapshots total account equity (cash + mark-to-market open positions) at the start of the new `Asia/Kolkata` trading date.
+  - Any carried open position updates its daily mark reference (`day_mark_price`) to the prior session close so overnight gaps/moves belong to the new day without double-counting.
+- Daily loss formula:
+  ```text
+  daily_net_pnl = daily_realized_pnl + daily_unrealized_pnl - daily_trading_costs
+  daily_loss    = max(0, -daily_net_pnl)
+  daily_limit   = daily_start_equity * max_daily_loss_fraction
+  ```
+- Entries are rejected when `daily_loss >= daily_limit`.
+
+### Paper Simulator Execution Rules (`backend/app/execution/paper/simulator.py`)
+- Signals are evaluated at bar close using an `O(PERIOD)` rolling window (zero look-ahead).
+- Open-bar execution precedence: `stop_gap` (`open <= stop`) -> `target_gap` (`open >= target`) -> prior-bar scheduled exit (`sma_exit` or carried partial exit).
+- Intrabar ambiguity assumption: OHLC bars do not record whether high or low occurred first; if a single candle touches both stop and target, the simulator conservatively executes the **protective stop first**.
+- Both buys and sells are capped by `floor(bar.volume * volume_participation)`. Zero volume prevents execution on that bar; partial exits leave remaining shares open and scheduled to complete on subsequent bars.
+- Any exit fill on a candle blocks same-bar re-entry.
+
+---
+
+## Security & Future FastAPI Auth Requirements
+
+- **Fail-Closed Authentication (Phase 2 Requirement):** `Settings.api_token` defaults to `""` in `.env.example` so local offline CLI/test scripts can run without dummy tokens. When FastAPI endpoints are introduced, auth middleware/dependencies **must** call `settings.require_api_token()` (or deny all requests with HTTP 500/401 when `API_TOKEN` is unset) and use constant-time token comparison (`hmac.compare_digest`). Never bypass authentication when `api_token` is empty.
+- **Secret Redaction (`backend/app/core/logging.py`):** `SecretFilter` and `RedactingFormatter` redact `API_TOKEN`, `DATABASE_URL` embedded credentials, `://user:password@` patterns, and sensitive broker env vars sequentially across both log messages and exception tracebacks.
+
+---
+
+## Startup & Verification (Windows PowerShell)
+
+### 1. Backend API Server
+Set `API_TOKEN` in `.env` (authentication fails closed with `503` if unset):
+
+```powershell
+# Run migrations
+.\.venv\Scripts\alembic.exe upgrade head
+
+# Start FastAPI locally (bound strictly to 127.0.0.1)
+$env:PYTHONPATH = "C:\Users\Lenovo\legendquant-ai\backend"
+$env:API_TOKEN = "replace-with-local-dev-token"
+.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 2. Frontend Dashboard (`frontend/`)
+```powershell
+cd frontend
+npm.cmd install
+npm.cmd run dev
+```
+Open `http://127.0.0.1:5173` and enter the matching `API_TOKEN` when prompted.
+
+### 3. Automated Tests & Production Build
+```powershell
+# Backend (82 tests)
+.\.venv\Scripts\pytest.exe -v
+
+# Frontend unit tests & build
+cd frontend
+npm.cmd test
+npm.cmd run build
+
+# Real Chrome E2E workflow (requires playwright + Chrome/Edge)
+cd ..
+python frontend\e2e\test_browser_workflow.py
+```
+
+For schema details, migration commands, and transaction guarantees see:
+- [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md)
+- [`docs/DATABASE_MIGRATIONS.md`](docs/DATABASE_MIGRATIONS.md)
+- [`docs/PERSISTENCE_ARCHITECTURE.md`](docs/PERSISTENCE_ARCHITECTURE.md)

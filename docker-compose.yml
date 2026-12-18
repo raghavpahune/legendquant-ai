@@ -1,0 +1,16 @@
+# Local PostgreSQL only. The app defaults to SQLite so paper trading runs without Docker.
+# The database password below is a development default. Do not reuse it anywhere else.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: legendquant
+      POSTGRES_PASSWORD: legendquant
+      POSTGRES_DB: legendquant
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - legendquant_pg:/var/lib/postgresql/data
+
+volumes:
+  legendquant_pg:

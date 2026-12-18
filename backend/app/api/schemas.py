@@ -1,0 +1,459 @@
+"""Pydantic v2 request and response schemas for the Paper-Trading API."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _ensure_finite_decimal(value: Decimal) -> Decimal:
+    if not value.is_finite():
+        raise ValueError("Decimal value must be finite")
+    return value
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class OrmResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Health ---
+class HealthResponse(BaseModel):
+    status: str
+    live_trading_enabled: bool
+
+
+class HealthDetailsResponse(HealthResponse):
+    database_dialect: str
+    auth_configured: bool
+    rate_limit_per_minute: int
+
+
+# --- Accounts ---
+class AccountCreateRequest(StrictModel):
+    name: str = Field(min_length=1, max_length=100)
+    initial_cash: Decimal = Field(gt=Decimal("0"))
+    currency: str = Field(default="INR", min_length=1, max_length=8)
+    is_paper: int = Field(default=1)
+
+    @field_validator("initial_cash")
+    @classmethod
+    def _finite_cash(cls, v: Decimal) -> Decimal:
+        return _ensure_finite_decimal(v)
+
+
+class DemoSeedRequest(StrictModel):
+    initial_cash: Decimal = Field(default=Decimal("1000000.00"), gt=Decimal("0"))
+
+
+class AccountResetRequest(StrictModel):
+    confirm_reset: bool = False
+    initial_cash: Decimal | None = Field(default=None, gt=Decimal("0"))
+
+
+class RiskLimitResponse(OrmResponse):
+    id: str
+    account_id: str
+    risk_fraction: Decimal
+    stop_fraction: Decimal
+    max_daily_loss_fraction: Decimal
+    max_drawdown_fraction: Decimal
+    max_open_positions: int
+    max_orders_per_run: int
+    kill_switch: int
+    updated_at: datetime
+
+
+class AccountResponse(OrmResponse):
+    id: str
+    name: str
+    account_type: str
+    currency: str
+    initial_cash: Decimal
+    cash: Decimal
+    peak_equity: Decimal
+    is_paper: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class AccountWithLimitsResponse(BaseModel):
+    account: AccountResponse
+    risk_limits: RiskLimitResponse
+
+
+# --- Instruments & Market Data ---
+class InstrumentCreateRequest(StrictModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    exchange: str = Field(min_length=1, max_length=16)
+    name: str | None = Field(default=None, max_length=200)
+    currency: str = Field(default="INR", min_length=1, max_length=8)
+    is_sample: bool = True
+    provenance: Literal["synthetic_sample", "historical_import", "broker_feed"] = "synthetic_sample"
+
+
+class InstrumentResponse(OrmResponse):
+    id: str
+    symbol: str
+    exchange: str
+    name: str
+    currency: str
+    is_sample: int
+    provenance: str
+    created_at: datetime
+
+
+class CandleResponse(OrmResponse):
+    id: str
+    instrument_id: str
+    timeframe: str
+    bar_time: datetime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: int
+    source: str
+    quality_status: str
+
+
+class SampleIngestResponse(BaseModel):
+    instrument: InstrumentResponse
+    candles_ingested: int
+    total_candles: int
+
+
+class MarketScanRequest(StrictModel):
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+
+
+class InstrumentScanResponse(BaseModel):
+    instrument_id: str
+    symbol: str
+    exchange: str
+    provenance: str
+    is_sample: bool
+    timeframe: str
+    bar_count: int
+    latest_bar_time: str | None
+    latest_close: Decimal | None
+    sma_value: Decimal | None
+    latest_volume: int | None
+    avg_volume: Decimal | None
+    bullish_signal: bool
+    exit_signal: bool
+    data_issues: list[str]
+
+
+# --- Strategies ---
+class StrategyResponse(OrmResponse):
+    id: str
+    code: str
+    name: str
+    category: str
+    origin: str
+    status: str
+    summary: str
+    created_at: datetime
+
+
+class LegendStatusResponse(BaseModel):
+    code: str
+    status: str
+
+
+# --- Signals ---
+class SignalGenerateRequest(StrictModel):
+    instrument_id: str = Field(min_length=1)
+    strategy_code: str = Field(default="sample_sma_volume", min_length=1, max_length=64)
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+
+
+class SignalResponse(OrmResponse):
+    id: str
+    strategy_id: str
+    instrument_id: str
+    timeframe: str
+    bar_time: datetime
+    direction: str
+    explanation: str
+    probability: Decimal | None
+    created_at: datetime
+
+
+# --- Risk ---
+class RiskLimitsUpdateRequest(StrictModel):
+    risk_fraction: Decimal = Field(gt=Decimal("0"), le=Decimal("1"))
+    stop_fraction: Decimal = Field(gt=Decimal("0"), lt=Decimal("1"))
+    max_daily_loss_fraction: Decimal = Field(gt=Decimal("0"), le=Decimal("1"))
+    max_drawdown_fraction: Decimal = Field(gt=Decimal("0"), le=Decimal("1"))
+    max_open_positions: int = Field(ge=1)
+    max_orders_per_run: int = Field(ge=1)
+    kill_switch: bool
+
+
+class RiskEvaluateRequest(StrictModel):
+    account_id: str = Field(min_length=1)
+    instrument_id: str = Field(min_length=1)
+    signal_id: str | None = None
+    signal_close: Decimal | None = Field(default=None, gt=Decimal("0"))
+    requested_quantity: int | None = None
+
+
+class RiskDecisionResponse(OrmResponse):
+    id: str
+    account_id: str
+    signal_id: str | None
+    verdict: str
+    reason: str
+    quantity: int
+    potential_loss: Decimal
+    created_at: datetime
+
+
+class RiskEvaluationResponse(BaseModel):
+    decision: RiskDecisionResponse
+    approved: bool
+    reference_price: Decimal
+    stop_price: Decimal
+    risk_budget: Decimal
+
+
+# --- Orders & Executions ---
+class OrderCreateRequest(StrictModel):
+    account_id: str = Field(min_length=1)
+    instrument_id: str = Field(min_length=1)
+    side: Literal["buy", "sell"]
+    order_type: Literal["market", "market_cap", "limit", "stop"] = "market_cap"
+    requested_quantity: int = Field(gt=0)
+    signal_id: str | None = None
+    risk_decision_id: str | None = None
+    strategy_code: str = Field(default="sample_sma_volume", min_length=1, max_length=64)
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    limit_price: Decimal | None = Field(default=None, gt=Decimal("0"))
+    stop_price: Decimal | None = Field(default=None, gt=Decimal("0"))
+    idempotency_key: str | None = Field(default=None, max_length=160)
+
+
+class OrderExecuteRequest(StrictModel):
+    fill_price: Decimal | None = Field(default=None, gt=Decimal("0"))
+    exit_reason: str = Field(default="manual_exit", min_length=1, max_length=32)
+
+
+class ExecutionResponse(OrmResponse):
+    id: str
+    order_id: str
+    quantity: int
+    price: Decimal
+    fees: Decimal
+    slippage: Decimal
+    filled_at: datetime
+
+
+class OrderResponse(OrmResponse):
+    id: str
+    account_id: str
+    instrument_id: str
+    signal_id: str | None
+    risk_decision_id: str | None
+    strategy_code: str
+    timeframe: str
+    signal_time: datetime | None
+    side: str
+    order_type: str
+    requested_quantity: int
+    filled_quantity: int
+    limit_price: Decimal | None
+    stop_price: Decimal | None
+    status: str
+    reason: str
+    idempotency_key: str | None
+    submitted_at: datetime
+
+
+class OrderWithExecutionsResponse(BaseModel):
+    order: OrderResponse
+    executions: list[ExecutionResponse]
+
+
+# --- Positions ---
+class PositionCloseRequest(StrictModel):
+    fill_price: Decimal | None = Field(default=None, gt=Decimal("0"))
+    exit_reason: str = Field(default="manual_exit", min_length=1, max_length=32)
+
+
+class PositionResponse(OrmResponse):
+    id: str
+    account_id: str
+    instrument_id: str
+    strategy_code: str
+    entry_order_id: str | None
+    exit_order_id: str | None
+    side: str
+    quantity: int
+    average_price: Decimal
+    stop_price: Decimal
+    target_price: Decimal | None
+    status: str
+    opened_at: datetime
+    closed_at: datetime | None
+    realized_pnl: Decimal
+
+
+# --- Portfolio ---
+class PortfolioSummaryResponse(BaseModel):
+    account_id: str
+    account_name: str
+    account_type: str
+    initial_cash: Decimal
+    cash: Decimal
+    peak_equity: Decimal
+    open_positions_count: int
+    unrealized_pnl: Decimal
+    realized_pnl: Decimal
+    total_equity: Decimal
+    live_trading_enabled: bool = False
+
+
+# --- Journal & Audit ---
+class JournalEntryResponse(OrmResponse):
+    id: str
+    account_id: str
+    position_id: str
+    entry_order_id: str | None
+    exit_order_id: str | None
+    strategy_code: str
+    symbol: str
+    exchange: str
+    signal_time: datetime
+    entry_time: datetime
+    entry_price: Decimal
+    exit_time: datetime
+    exit_price: Decimal
+    quantity: int
+    stop_price: Decimal
+    fees: Decimal
+    slippage: Decimal
+    gross_pnl: Decimal
+    net_pnl: Decimal
+    exit_reason: str
+    explanation: str
+    fee_schedule: str
+    model_version: str | None
+    data_source: str
+    created_at: datetime
+
+
+class AuditLogResponse(OrmResponse):
+    id: str
+    account_id: str | None
+    actor: str
+    action: str
+    detail: str
+    created_at: datetime
+
+
+# --- Backtest & Paper Workflow ---
+class BacktestRunRequest(StrictModel):
+    instrument_id: str | None = None
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    initial_cash: Decimal = Field(default=Decimal("1000000.00"), gt=Decimal("0"))
+    risk_fraction: Decimal = Field(default=Decimal("0.01"), gt=Decimal("0"), le=Decimal("1"))
+    stop_fraction: Decimal = Field(default=Decimal("0.02"), gt=Decimal("0"), lt=Decimal("1"))
+    max_daily_loss_fraction: Decimal = Field(default=Decimal("0.02"), gt=Decimal("0"), le=Decimal("1"))
+    max_drawdown_fraction: Decimal = Field(default=Decimal("0.10"), gt=Decimal("0"), le=Decimal("1"))
+    volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
+    target_fraction: Decimal | None = Field(default=None, gt=Decimal("0"))
+
+
+class SimTradeResponse(BaseModel):
+    signal_time: str
+    entry_time: str
+    entry_price: str
+    exit_time: str
+    exit_price: str
+    quantity: int
+    stop_price: str
+    fees: str
+    slippage: str
+    gross_pnl: str
+    net_pnl: str
+    exit_reason: str
+    explanation: str
+    fee_schedule: str
+
+
+class SimOrderResponse(BaseModel):
+    side: str
+    order_type: str
+    requested_quantity: int
+    filled_quantity: int
+    status: str
+    reason: str
+    limit_price: str | None
+    stop_price: str | None
+    signal_time: str
+    fill_price: str | None
+    fill_time: str | None
+    fees: str
+    slippage: str
+
+
+class SimRiskEventResponse(BaseModel):
+    signal_time: str
+    verdict: str
+    reason: str
+    quantity: int
+    potential_loss: str
+
+
+class BacktestRunResponse(BaseModel):
+    strategy_code: str
+    source_label: str
+    bars_evaluated: int
+    ending_cash: Decimal
+    available_cash: Decimal
+    total_equity: Decimal
+    peak_equity: Decimal
+    realized_pnl: Decimal
+    unrealized_pnl: Decimal
+    open_quantity: int
+    open_position_count: int
+    entry_order_count: int
+    exit_order_count: int
+    rejected_order_count: int
+    expired_order_count: int
+    partial_order_count: int
+    total_fees: Decimal
+    total_slippage: Decimal
+    data_issues: list[str]
+    trades: list[SimTradeResponse]
+    orders: list[SimOrderResponse]
+    risk_events: list[SimRiskEventResponse]
+
+
+class PaperWorkflowRunRequest(StrictModel):
+    account_name: str | None = None
+    initial_cash: Decimal = Field(default=Decimal("1000000.00"), gt=Decimal("0"))
+    volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
+    target_fraction: Decimal | None = Field(default=None, gt=Decimal("0"))
+
+
+class PaperRunSummaryResponse(BaseModel):
+    account_id: str
+    account_name: str
+    candles_ingested: int
+    signals_created: int
+    risk_decisions_created: int
+    orders_created: int
+    executions_created: int
+    journal_entries_created: int
+    skipped_duplicate_signals: int
+    ending_cash: Decimal
+    peak_equity: Decimal
+    realized_pnl: Decimal
+    open_positions: int

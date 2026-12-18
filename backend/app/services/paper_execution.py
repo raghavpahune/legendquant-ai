@@ -1,0 +1,566 @@
+"""Interactive paper-trading workflow services for scanning, signal generation, risk, and execution."""
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.money import fee_cash, money, price, to_decimal
+from app.execution.costs import DEMO_V1, CostSchedule
+from app.execution.live_disabled import live_order_routing_enabled
+from app.market_data.quality import parse_timestamp, series_issues
+from app.models.tables import (
+    Account,
+    Candle,
+    Instrument,
+    Order,
+    Position,
+    RiskDecision,
+    Signal,
+    StrategyDefinition,
+)
+from app.risk.engine import EntryApproval, RiskLimits, approve_long_entry, make_order_id, make_signal_id
+from app.services.accounts import get_account_with_limits
+from app.services.audit import record_audit
+from app.services.exceptions import DuplicateOrderError, LiveAccountForbiddenError
+from app.services.executions import record_execution
+from app.services.journal import record_journal_entry
+from app.services.market_data import load_candles_as_bars
+from app.services.orders import create_order
+from app.services.portfolio import credit_from_sell, debit_for_buy, get_portfolio_summary, update_peak_equity
+from app.services.positions import close_or_reduce_position, get_open_position, open_position
+from app.services.risk_decisions import record_risk_decision, to_domain_limits
+from app.services.signals import record_signal
+from app.services.strategies import ensure_sample_strategy
+from app.strategies.indicators import simple_moving_average
+from app.strategies.sample_sma import PERIOD, STRATEGY_CODE, bullish_cross, close_below_average
+
+
+@dataclass(frozen=True)
+class InstrumentScanItem:
+    instrument_id: str
+    symbol: str
+    exchange: str
+    provenance: str
+    is_sample: bool
+    timeframe: str
+    bar_count: int
+    latest_bar_time: str | None
+    latest_close: Decimal | None
+    sma_value: Decimal | None
+    latest_volume: int | None
+    avg_volume: Decimal | None
+    bullish_signal: bool
+    exit_signal: bool
+    data_issues: list[str]
+
+
+def scan_instruments(
+    session: Session,
+    *,
+    timeframe: str = "1d",
+) -> list[InstrumentScanItem]:
+    """Scan all persisted instruments against stored candles and the sample SMA/volume rule."""
+    instruments = list(
+        session.scalars(select(Instrument).order_by(Instrument.symbol.asc())).all()
+    )
+    results: list[InstrumentScanItem] = []
+
+    for inst in instruments:
+        bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+        if not bars:
+            results.append(
+                InstrumentScanItem(
+                    instrument_id=inst.id,
+                    symbol=inst.symbol,
+                    exchange=inst.exchange,
+                    provenance=inst.provenance,
+                    is_sample=bool(inst.is_sample),
+                    timeframe=timeframe,
+                    bar_count=0,
+                    latest_bar_time=None,
+                    latest_close=None,
+                    sma_value=None,
+                    latest_volume=None,
+                    avg_volume=None,
+                    bullish_signal=False,
+                    exit_signal=False,
+                    data_issues=["no persisted candles"],
+                )
+            )
+            continue
+
+        issues = series_issues(bars)
+        closes = [b.close for b in bars[-PERIOD:]]
+        vols = [Decimal(b.volume) for b in bars[-PERIOD:]]
+        sma_val = simple_moving_average(closes, PERIOD)
+        avg_vol = simple_moving_average(vols, PERIOD)
+        latest = bars[-1]
+        results.append(
+            InstrumentScanItem(
+                instrument_id=inst.id,
+                symbol=inst.symbol,
+                exchange=inst.exchange,
+                provenance=inst.provenance,
+                is_sample=bool(inst.is_sample),
+                timeframe=timeframe,
+                bar_count=len(bars),
+                latest_bar_time=latest.bar_time,
+                latest_close=latest.close,
+                sma_value=price(sma_val) if sma_val is not None else None,
+                latest_volume=latest.volume,
+                avg_volume=money(avg_vol) if avg_vol is not None else None,
+                bullish_signal=bullish_cross(bars),
+                exit_signal=close_below_average(bars),
+                data_issues=issues,
+            )
+        )
+    return results
+
+
+def generate_signals_for_instrument(
+    session: Session,
+    *,
+    instrument_id: str,
+    strategy_code: str = STRATEGY_CODE,
+    timeframe: str = "1d",
+) -> list[Signal]:
+    """Evaluate persisted candles chronologically and persist any newly detected signals."""
+    if strategy_code != STRATEGY_CODE:
+        raise ValueError(f"Strategy '{strategy_code}' is not implemented for live/paper signal generation.")
+
+    inst = session.get(Instrument, instrument_id)
+    if inst is None:
+        raise LookupError(f"Instrument not found: {instrument_id}")
+
+    strategy = ensure_sample_strategy(session)
+    bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+    issues = series_issues(bars)
+    if issues:
+        raise ValueError(f"Cannot generate signals on invalid series: {'; '.join(issues)}")
+
+    generated: list[Signal] = []
+    for idx in range(PERIOD, len(bars)):
+        window = bars[max(0, idx - PERIOD) : idx + 1]
+        bar = bars[idx]
+        if bullish_cross(window):
+            sig, _created = record_signal(
+                session,
+                strategy_id=strategy.id,
+                instrument_id=inst.id,
+                timeframe=timeframe,
+                bar_time=bar.bar_time,
+                direction="buy",
+                explanation=(
+                    f"Experimental {strategy.code}: close ({bar.close}) crossed above SMA({PERIOD}) "
+                    f"with volume ({bar.volume}) above {PERIOD}-bar average."
+                ),
+                allow_existing=True,
+            )
+            generated.append(sig)
+    return generated
+
+
+def evaluate_entry_risk_for_account(
+    session: Session,
+    *,
+    account_id: str,
+    instrument_id: str,
+    signal_id: str | None = None,
+    signal_close: Decimal | None = None,
+    requested_quantity: int | None = None,
+    costs: CostSchedule = DEMO_V1,
+) -> tuple[RiskDecision, EntryApproval]:
+    """Run central Risk Engine evaluation against persisted account state and record RiskDecision."""
+    account, limit_row = get_account_with_limits(session, account_id)
+    if account.is_paper != 1:
+        raise LiveAccountForbiddenError("Cannot evaluate risk on non-paper account.")
+
+    inst = session.get(Instrument, instrument_id)
+    if inst is None:
+        raise LookupError(f"Instrument not found: {instrument_id}")
+
+    sig_row: Signal | None = None
+    timeframe = "1d"
+    sig_time_str: str | None = None
+    if signal_id is not None:
+        sig_row = session.get(Signal, signal_id)
+        if sig_row is None:
+            raise LookupError(f"Signal not found: {signal_id}")
+        if sig_row.instrument_id != instrument_id:
+            raise ValueError("Signal belongs to a different instrument.")
+        timeframe = sig_row.timeframe
+        sig_time_str = sig_row.bar_time.astimezone(timezone.utc).isoformat()
+
+    bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+    data_issues = series_issues(bars)
+    data_ok = not data_issues
+
+    resolved_close: Decimal
+    if signal_close is not None:
+        resolved_close = to_decimal(signal_close, name="signal_close")
+    elif sig_row is not None:
+        candle = session.scalar(
+            select(Candle).where(
+                Candle.instrument_id == instrument_id,
+                Candle.timeframe == timeframe,
+                Candle.bar_time == sig_row.bar_time,
+            )
+        )
+        if candle is not None:
+            resolved_close = candle.close
+        elif bars:
+            resolved_close = bars[-1].close
+        else:
+            raise ValueError("No candle price available for signal evaluation.")
+    elif bars:
+        resolved_close = bars[-1].close
+    else:
+        raise ValueError("No market data or signal_close provided for risk evaluation.")
+
+    mark_prices = {inst.id: bars[-1].close} if bars else {}
+    portfolio = get_portfolio_summary(session, account_id=account.id, mark_prices=mark_prices)
+    limits = to_domain_limits(limit_row)
+
+    duplicate_signal = False
+    duplicate_order = False
+    if sig_row is not None and sig_time_str is not None:
+        prior_decisions = list(
+            session.scalars(
+                select(RiskDecision).where(
+                    RiskDecision.account_id == account.id,
+                    RiskDecision.signal_id == sig_row.id,
+                    RiskDecision.verdict == "approved",
+                )
+            ).all()
+        )
+        duplicate_signal = len(prior_decisions) > 0
+        strat_row = session.get(StrategyDefinition, sig_row.strategy_id)
+        strat_code = strat_row.code if strat_row is not None else STRATEGY_CODE
+        order_key = make_order_id(
+            make_signal_id(strat_code, inst.symbol, inst.exchange, timeframe, sig_time_str),
+            "buy",
+        )
+        existing_order = session.scalar(
+            select(Order).where(
+                Order.account_id == account.id,
+                Order.idempotency_key == order_key,
+            )
+        )
+        duplicate_order = existing_order is not None
+
+    orders_sent = len(
+        session.scalars(select(Order.id).where(Order.account_id == account.id)).all()
+    )
+
+    approval = approve_long_entry(
+        signal_close=resolved_close,
+        cash=portfolio.cash,
+        equity=portfolio.total_equity,
+        initial_cash=portfolio.initial_cash,
+        peak_equity=portfolio.peak_equity,
+        daily_start_equity=portfolio.initial_cash,
+        realized_pnl=portfolio.realized_pnl,
+        unrealized_pnl=portfolio.unrealized_pnl,
+        trading_costs=Decimal("0.00"),
+        open_positions=portfolio.open_positions_count,
+        orders_sent=orders_sent,
+        data_ok=data_ok,
+        duplicate_signal=duplicate_signal,
+        duplicate_order=duplicate_order,
+        limits=limits,
+        costs=costs,
+        requested_quantity=requested_quantity,
+    )
+
+    decision = record_risk_decision(
+        session,
+        account_id=account.id,
+        signal_id=sig_row.id if sig_row else None,
+        approval=approval,
+    )
+    record_audit(
+        session,
+        actor="risk_service",
+        action="risk_evaluated",
+        detail=f"account={account.name} instrument={inst.symbol} verdict={decision.verdict} qty={decision.quantity} reason={decision.reason}",
+        account_id=account.id,
+    )
+    return decision, approval
+
+
+def submit_paper_order(
+    session: Session,
+    *,
+    account_id: str,
+    instrument_id: str,
+    side: str,
+    order_type: str,
+    requested_quantity: int,
+    signal_id: str | None = None,
+    risk_decision_id: str | None = None,
+    strategy_code: str = STRATEGY_CODE,
+    timeframe: str = "1d",
+    limit_price: Decimal | None = None,
+    stop_price: Decimal | None = None,
+    idempotency_key: str | None = None,
+) -> Order:
+    """Create a pending paper order linked to account, instrument, signal, and risk decision."""
+    if live_order_routing_enabled():
+        raise LiveAccountForbiddenError("Live order routing is prohibited.")
+
+    inst = session.get(Instrument, instrument_id)
+    if inst is None:
+        raise LookupError(f"Instrument not found: {instrument_id}")
+
+    signal_time: datetime | None = None
+    if signal_id is not None:
+        sig = session.get(Signal, signal_id)
+        if sig is None:
+            raise LookupError(f"Signal not found: {signal_id}")
+        signal_time = sig.bar_time
+
+    order = create_order(
+        session,
+        account_id=account_id,
+        instrument_id=instrument_id,
+        signal_id=signal_id,
+        risk_decision_id=risk_decision_id,
+        strategy_code=strategy_code,
+        timeframe=timeframe,
+        signal_time=signal_time,
+        side=side,
+        order_type=order_type,
+        requested_quantity=requested_quantity,
+        limit_price=limit_price,
+        stop_price=stop_price,
+        status="pending",
+        reason="submitted",
+        idempotency_key=idempotency_key,
+    )
+    record_audit(
+        session,
+        actor="order_service",
+        action="paper_order_submitted",
+        detail=f"order={order.id} side={order.side} qty={order.requested_quantity} instrument={inst.symbol}",
+        account_id=account_id,
+    )
+    return order
+
+
+def execute_paper_order(
+    session: Session,
+    *,
+    order_id: str,
+    fill_price: Decimal | None = None,
+    fill_time: datetime | str | None = None,
+    exit_reason: str = "manual_exit",
+    costs: CostSchedule = DEMO_V1,
+) -> Order:
+    """Atomically execute a pending/partial paper order, updating cash, position, and journal."""
+    if live_order_routing_enabled():
+        raise LiveAccountForbiddenError("Live order routing is prohibited.")
+
+    order = session.get(Order, order_id)
+    if order is None:
+        raise LookupError(f"Order not found: {order_id}")
+    if order.status not in {"pending", "partial"}:
+        raise ValueError(f"Order {order.id} cannot be executed from status '{order.status}'")
+
+    account, limit_row = get_account_with_limits(session, order.account_id)
+    if account.is_paper != 1:
+        raise LiveAccountForbiddenError("Cannot execute order on non-paper account.")
+    inst = session.get(Instrument, order.instrument_id)
+    if inst is None:
+        raise LookupError(f"Instrument not found: {order.instrument_id}")
+
+    remaining_qty = order.requested_quantity - order.filled_quantity
+    if remaining_qty <= 0:
+        raise ValueError(f"Order {order.id} has no remaining quantity to fill")
+
+    latest_candle = session.scalar(
+        select(Candle)
+        .where(Candle.instrument_id == inst.id, Candle.timeframe == order.timeframe)
+        .order_by(Candle.bar_time.desc())
+        .limit(1)
+    )
+    if fill_price is not None:
+        raw_price = price(to_decimal(fill_price, name="fill_price"))
+    elif order.limit_price is not None:
+        raw_price = price(order.limit_price)
+    elif latest_candle is not None:
+        raw_price = price(latest_candle.close)
+    else:
+        raise ValueError("No fill_price, limit_price, or market candle available for execution")
+
+    slip_sign = Decimal(1) if order.side == "buy" else Decimal(-1)
+    exec_price = price(raw_price * (Decimal(1) + slip_sign * costs.slippage_bps / Decimal("10000")))
+    if order.side == "buy" and order.limit_price is not None and exec_price > order.limit_price:
+        exec_price = price(order.limit_price)
+
+    notional = money(exec_price * Decimal(remaining_qty), allow_negative=False)
+    fees = fee_cash(notional, costs.fee_bps)
+    slip_cost = money(abs(exec_price - raw_price) * Decimal(remaining_qty), allow_negative=False)
+
+    if fill_time is None:
+        exec_time = datetime.now(timezone.utc)
+    elif isinstance(fill_time, datetime):
+        exec_time = fill_time.astimezone(timezone.utc)
+    else:
+        exec_time = parse_timestamp(fill_time).astimezone(timezone.utc)
+
+    record_execution(
+        session,
+        order=order,
+        quantity=remaining_qty,
+        fill_price=exec_price,
+        fees=fees,
+        slippage=slip_cost,
+        filled_at=exec_time,
+        reason="filled",
+    )
+
+    if order.side == "buy":
+        existing_pos = get_open_position(
+            session,
+            account_id=account.id,
+            instrument_id=inst.id,
+            strategy_code=order.strategy_code,
+        )
+        if existing_pos is not None:
+            raise DuplicateOrderError(
+                f"Account already has an open position for {inst.symbol} ({order.strategy_code})."
+            )
+        debit_for_buy(session, account, notional=notional, fee=fees)
+        stop_p = (
+            price(order.stop_price)
+            if order.stop_price is not None
+            else price(exec_price * (Decimal("1") - limit_row.stop_fraction))
+        )
+        open_position(
+            session,
+            account_id=account.id,
+            instrument_id=inst.id,
+            strategy_code=order.strategy_code,
+            entry_order=order,
+            side="long",
+            quantity=remaining_qty,
+            average_price=exec_price,
+            stop_price=stop_p,
+            opened_at=exec_time,
+        )
+    else:
+        pos = get_open_position(
+            session,
+            account_id=account.id,
+            instrument_id=inst.id,
+            strategy_code=order.strategy_code,
+        )
+        if pos is None:
+            raise ValueError(f"No open position to sell for {inst.symbol} ({order.strategy_code})")
+        if remaining_qty > pos.quantity:
+            raise ValueError(f"Sell quantity {remaining_qty} exceeds open position {pos.quantity}")
+
+        entry_notional = money(pos.average_price * Decimal(remaining_qty), allow_negative=False)
+        gross_pnl = money(notional - entry_notional)
+        entry_fee = fee_cash(entry_notional, costs.fee_bps)
+        total_fees = money(entry_fee + fees, allow_negative=False)
+        net_pnl = money(gross_pnl - total_fees)
+        remaining_after = pos.quantity - remaining_qty
+        open_mtm = (
+            money(exec_price * Decimal(remaining_after), allow_negative=False)
+            if remaining_after > 0
+            else Decimal("0.00")
+        )
+        credit_from_sell(session, account, notional=notional, fee=fees, open_mtm=open_mtm)
+        close_or_reduce_position(
+            session,
+            position=pos,
+            exit_order=order,
+            exit_quantity=remaining_qty,
+            net_realized_pnl=net_pnl,
+            closed_at=exec_time,
+        )
+        sig_time = order.signal_time or pos.opened_at
+        record_journal_entry(
+            session,
+            account_id=account.id,
+            position_id=pos.id,
+            entry_order_id=pos.entry_order_id,
+            exit_order_id=order.id,
+            strategy_code=order.strategy_code,
+            symbol=inst.symbol,
+            exchange=inst.exchange,
+            signal_time=sig_time,
+            entry_time=pos.opened_at,
+            entry_price=pos.average_price,
+            exit_time=exec_time,
+            exit_price=exec_price,
+            quantity=remaining_qty,
+            stop_price=pos.stop_price,
+            fees=total_fees,
+            slippage=slip_cost,
+            gross_pnl=gross_pnl,
+            net_pnl=net_pnl,
+            exit_reason=exit_reason,
+            explanation=(
+                f"Interactive paper trade on {inst.symbol}@{inst.exchange} via {order.strategy_code}. "
+                f"Exit reason: {exit_reason}. Costs: {costs.code}."
+            ),
+            fee_schedule=costs.code,
+            data_source=latest_candle.source if latest_candle else "sample_file",
+        )
+
+    summary = get_portfolio_summary(
+        session, account_id=account.id, mark_prices={inst.id: exec_price}
+    )
+    update_peak_equity(session, account, equity=summary.total_equity)
+    record_audit(
+        session,
+        actor="execution_service",
+        action="paper_order_executed",
+        detail=f"order={order.id} side={order.side} qty={remaining_qty} fill={exec_price} fees={fees}",
+        account_id=account.id,
+    )
+    return order
+
+
+def close_open_position(
+    session: Session,
+    *,
+    position_id: str,
+    fill_price: Decimal | None = None,
+    exit_reason: str = "manual_exit",
+    costs: CostSchedule = DEMO_V1,
+) -> Order:
+    """Create and execute a paper sell order to close an open position atomically."""
+    pos = session.get(Position, position_id)
+    if pos is None:
+        raise LookupError(f"Position not found: {position_id}")
+    if pos.status != "open":
+        raise ValueError(f"Position {pos.id} is already closed.")
+
+    sell_order = create_order(
+        session,
+        account_id=pos.account_id,
+        instrument_id=pos.instrument_id,
+        signal_id=None,
+        risk_decision_id=None,
+        strategy_code=pos.strategy_code,
+        timeframe="1d",
+        signal_time=pos.opened_at,
+        side="sell",
+        order_type="market",
+        requested_quantity=pos.quantity,
+        status="pending",
+        reason=exit_reason,
+    )
+    return execute_paper_order(
+        session,
+        order_id=sell_order.id,
+        fill_price=fill_price,
+        exit_reason=exit_reason,
+        costs=costs,
+    )

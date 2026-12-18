@@ -1,0 +1,494 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ApiError, LegendQuantClient } from './api/client';
+import { Layout } from './components/Layout';
+import { BacktestingPage } from './pages/BacktestingPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { MarketScannerPage } from './pages/MarketScannerPage';
+import { OrdersPage } from './pages/OrdersPage';
+import { PaperTradingPage } from './pages/PaperTradingPage';
+import { PortfolioPage } from './pages/PortfolioPage';
+import { PositionsPage } from './pages/PositionsPage';
+import { RiskManagementPage } from './pages/RiskManagementPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { StrategyLibraryPage } from './pages/StrategyLibraryPage';
+import { TradesPage } from './pages/TradesPage';
+import type {
+  Account,
+  AuditLogItem,
+  BacktestRunResult,
+  Candle,
+  HealthDetailsResponse,
+  HealthResponse,
+  Instrument,
+  InstrumentScanItem,
+  JournalEntry,
+  LegendStatus,
+  OrderItem,
+  PageId,
+  PaperRunSummary,
+  PortfolioSummary,
+  PositionItem,
+  RiskDecision,
+  RiskLimit,
+  SignalItem,
+  StrategyDefinition,
+} from './types';
+
+interface AppProps {
+  initialClient?: LegendQuantClient;
+  initialToken?: string;
+  initialPage?: PageId;
+}
+
+export function App({
+  initialClient,
+  initialToken = '',
+  initialPage = 'dashboard',
+}: AppProps) {
+  const [activePage, setActivePage] = useState<PageId>(initialPage);
+  const [apiBaseUrl, setApiBaseUrl] = useState('');
+  const [apiToken, setApiToken] = useState(initialToken);
+  const [tokenPrompt, setTokenPrompt] = useState(initialToken);
+
+  const client = useMemo(
+    () => initialClient ?? new LegendQuantClient('', initialToken),
+    [initialClient, initialToken],
+  );
+
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [healthDetails, setHealthDetails] = useState<HealthDetailsResponse | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [selectedInstrumentId, setSelectedInstrumentId] = useState('');
+  const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [riskLimits, setRiskLimits] = useState<RiskLimit | null>(null);
+  const [riskDecisions, setRiskDecisions] = useState<RiskDecision[]>([]);
+  const [positions, setPositions] = useState<PositionItem[]>([]);
+  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [journal, setJournal] = useState<JournalEntry[]>([]);
+  const [audits, setAudits] = useState<AuditLogItem[]>([]);
+  const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [scanResults, setScanResults] = useState<InstrumentScanItem[]>([]);
+  const [strategies, setStrategies] = useState<StrategyDefinition[]>([]);
+  const [legends, setLegends] = useState<LegendStatus[]>([]);
+  const [signals, setSignals] = useState<SignalItem[]>([]);
+  const [backtestResult, setBacktestResult] = useState<BacktestRunResult | null>(null);
+  const [lastRun, setLastRun] = useState<PaperRunSummary | null>(null);
+
+  const isAuthenticated = healthDetails !== null;
+
+  const refreshAccountScoped = useCallback(
+    async (accountId: string) => {
+      if (!accountId) {
+        setPortfolio(null);
+        setRiskLimits(null);
+        setRiskDecisions([]);
+        setPositions([]);
+        setOrders([]);
+        setJournal([]);
+        return;
+      }
+      const [port, lim, decs, pos, ord, jrn, aud] = await Promise.all([
+        client.getPortfolio(accountId),
+        client.getRiskLimits(accountId),
+        client.listRiskDecisions(accountId),
+        client.listPositions(accountId),
+        client.listOrders(accountId),
+        client.listJournal(accountId),
+        client.listAuditLogs(accountId),
+      ]);
+      setPortfolio(port);
+      setRiskLimits(lim);
+      setRiskDecisions(decs);
+      setPositions(pos);
+      setOrders(ord);
+      setJournal(jrn);
+      setAudits(aud);
+    },
+    [client],
+  );
+
+  const refreshAll = useCallback(
+    async (preferredAccountId?: string, forceAuthFetch: boolean = false) => {
+      const h = await client.health();
+      setHealth(h);
+      if (!forceAuthFetch && !initialClient) return;
+
+      const [details, acctList, instList, stratList, legendList, sigList] = await Promise.all([
+        client.healthDetails(),
+        client.listAccounts(),
+        client.listInstruments(),
+        client.listStrategies(),
+        client.listLegends(),
+        client.listSignals(),
+      ]);
+      setHealthDetails(details);
+      setAccounts(acctList);
+      setInstruments(instList);
+      setStrategies(stratList);
+      setLegends(legendList);
+      setSignals(sigList);
+
+      const chosenAcctId =
+        (preferredAccountId && acctList.some((a) => a.id === preferredAccountId)
+          ? preferredAccountId
+          : acctList[0]?.id) ?? '';
+      setSelectedAccountId(chosenAcctId);
+      await refreshAccountScoped(chosenAcctId);
+
+      const chosenInstId = instList[0]?.id ?? '';
+      setSelectedInstrumentId(chosenInstId);
+      if (chosenInstId) {
+        setCandles(await client.listCandles(chosenInstId));
+      } else {
+        setCandles([]);
+      }
+    },
+    [client, initialClient, refreshAccountScoped],
+  );
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        await refreshAll();
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || err.status === 503 || err.status >= 500)
+        ) {
+          setErrorMsg(err.message);
+        }
+      }
+    })();
+  }, [refreshAll]);
+
+  const runAction = async <T,>(fn: () => Promise<T>, successMessage?: string): Promise<T> => {
+    setBusy(true);
+    setErrorMsg(null);
+    if (successMessage) setStatusMsg(null);
+    try {
+      const res = await fn();
+      if (successMessage) setStatusMsg(successMessage);
+      return res;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Request failed';
+      setErrorMsg(msg);
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConnectToken = async (baseUrl: string, token: string) => {
+    const cleanToken = token.trim();
+    const cleanBaseUrl = baseUrl.trim();
+    client.setConfig(cleanBaseUrl, cleanToken);
+    setApiBaseUrl(cleanBaseUrl);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setBusy(true);
+    try {
+      await refreshAll(undefined, true);
+      setApiToken(cleanToken);
+      setTokenPrompt(cleanToken);
+      setStatusMsg('Authenticated with FastAPI backend.');
+    } catch (err) {
+      setHealthDetails(null);
+      setApiToken('');
+      setErrorMsg(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSelectAccount = (accountId: string) => {
+    setSelectedAccountId(accountId);
+    void runAction(() => refreshAccountScoped(accountId));
+  };
+
+  const handleSeedDemoAndSample = async () => {
+    await runAction(async () => {
+      const seeded = await client.seedDemoAccount();
+      await client.seedSampleStrategy();
+      await client.ingestSampleData();
+      await refreshAll(seeded.account.id, true);
+    }, 'Demo account, sample strategy, and LQDEMO sample candles seeded.');
+  };
+
+  const handleRunSampleWorkflow = async () => {
+    await runAction(async () => {
+      const acct = accounts.find((a) => a.id === selectedAccountId);
+      const summary = await client.runSamplePaperWorkflow(
+        acct && acct.account_type !== 'synthetic_demo' ? { account_name: acct.name } : {},
+      );
+      setLastRun(summary);
+      await refreshAll(summary.account_id, true);
+    }, 'Sample paper-trading workflow persisted to database.');
+  };
+
+  return (
+    <Layout
+      activePage={activePage}
+      onSelectPage={setActivePage}
+      accounts={accounts}
+      selectedAccountId={selectedAccountId}
+      onSelectAccount={handleSelectAccount}
+      isAuthenticated={isAuthenticated}
+      liveTradingEnabled={health?.live_trading_enabled ?? false}
+    >
+      {!isAuthenticated && activePage !== 'settings' && (
+        <div className="card">
+          <h3 className="card-title">API Authentication Required (Fail-Closed)</h3>
+          <p style={{ marginTop: 0, fontSize: 14, color: '#475569' }}>
+            Enter your server <code>API_TOKEN</code> to connect to the FastAPI backend. The token is stored in React memory only.
+          </p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <input
+              aria-label="API Token"
+              type="password"
+              value={tokenPrompt}
+              onChange={(e) => setTokenPrompt(e.target.value)}
+              placeholder="Paste API_TOKEN"
+              style={{ padding: '8px 10px', border: '1px solid #dce2ec', borderRadius: 6, minWidth: 260 }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !tokenPrompt.trim()}
+              onClick={() => void handleConnectToken(apiBaseUrl, tokenPrompt)}
+            >
+              Authenticate Session
+            </button>
+          </div>
+        </div>
+      )}
+
+      {errorMsg && <div className="banner banner-error" role="alert">{errorMsg}</div>}
+      {statusMsg && <div className="banner banner-ok" role="status">{statusMsg}</div>}
+
+      {activePage === 'dashboard' && (
+        <DashboardPage
+          portfolio={portfolio}
+          positions={positions}
+          orders={orders}
+          journal={journal}
+          audits={audits}
+          lastRun={lastRun}
+          busy={busy}
+          onSeedDemoAndSample={handleSeedDemoAndSample}
+          onRunSampleWorkflow={handleRunSampleWorkflow}
+        />
+      )}
+
+      {activePage === 'portfolio' && (
+        <PortfolioPage
+          accounts={accounts}
+          selectedAccountId={selectedAccountId}
+          portfolio={portfolio}
+          busy={busy}
+          onSelectAccount={handleSelectAccount}
+          onCreateAccount={async (name, cash) => {
+            await runAction(async () => {
+              const res = await client.createAccount({ name, initial_cash: cash });
+              await refreshAll(res.account.id, true);
+            }, `Created paper account '${name}'.`);
+          }}
+          onSeedDemo={async () => {
+            await runAction(async () => {
+              const res = await client.seedDemoAccount();
+              await refreshAll(res.account.id, true);
+            }, 'Seeded synthetic demo account.');
+          }}
+          onResetDemo={async (acctId, confirmReset) => {
+            await runAction(async () => {
+              await client.resetDemoAccount(acctId, confirmReset);
+              await refreshAll(acctId, true);
+            }, 'Synthetic demo account reset (audit logs preserved).');
+          }}
+        />
+      )}
+
+      {activePage === 'positions' && (
+        <PositionsPage
+          positions={positions}
+          instruments={instruments}
+          busy={busy}
+          onClosePosition={async (posId) => {
+            await runAction(async () => {
+              await client.closePosition(posId);
+              await refreshAccountScoped(selectedAccountId);
+            }, 'Closed open position and recorded trade journal entry.');
+          }}
+        />
+      )}
+
+      {activePage === 'orders' && (
+        <OrdersPage
+          orders={orders}
+          instruments={instruments}
+          busy={busy}
+          onExecuteOrder={async (orderId) => {
+            await runAction(async () => {
+              await client.executeOrder(orderId);
+              await refreshAccountScoped(selectedAccountId);
+            }, 'Executed paper order fill.');
+          }}
+        />
+      )}
+
+      {activePage === 'trades' && <TradesPage journal={journal} />}
+
+      {activePage === 'strategies' && (
+        <StrategyLibraryPage
+          strategies={strategies}
+          legends={legends}
+          busy={busy}
+          onSeedSampleStrategy={async () => {
+            await runAction(async () => {
+              await client.seedSampleStrategy();
+              setStrategies(await client.listStrategies());
+            }, 'Seeded sample_sma_volume strategy.');
+          }}
+        />
+      )}
+
+      {activePage === 'scanner' && (
+        <MarketScannerPage
+          instruments={instruments}
+          scanResults={scanResults}
+          candles={candles}
+          selectedInstrumentId={selectedInstrumentId}
+          busy={busy}
+          onIngestSample={async () => {
+            await runAction(async () => {
+              const res = await client.ingestSampleData();
+              await refreshAll(undefined, true);
+              setSelectedInstrumentId(res.instrument.id);
+              setCandles(await client.listCandles(res.instrument.id));
+            }, 'Ingested LQDEMO@SAMPLE sample candles.');
+          }}
+          onScan={async () => {
+            await runAction(async () => {
+              setScanResults(await client.scanInstruments());
+            }, 'Completed market scan.');
+          }}
+          onSelectInstrument={async (instId) => {
+            await runAction(async () => {
+              setSelectedInstrumentId(instId);
+              setCandles(await client.listCandles(instId));
+            });
+          }}
+        />
+      )}
+
+      {activePage === 'risk' && (
+        <RiskManagementPage
+          accountId={selectedAccountId}
+          riskLimits={riskLimits}
+          decisions={riskDecisions}
+          busy={busy}
+          onSaveLimits={async (payload) => {
+            await runAction(async () => {
+              const updated = await client.updateRiskLimits(selectedAccountId, payload);
+              setRiskLimits(updated);
+              await refreshAccountScoped(selectedAccountId);
+            }, 'Updated risk limits.');
+          }}
+        />
+      )}
+
+      {activePage === 'paper' && (
+        <PaperTradingPage
+          accounts={accounts}
+          selectedAccountId={selectedAccountId}
+          onSelectAccount={handleSelectAccount}
+          strategies={strategies}
+          instruments={instruments}
+          scanResults={scanResults}
+          signals={signals}
+          orders={orders}
+          positions={positions}
+          portfolio={portfolio}
+          journal={journal}
+          busy={busy}
+          onSeedSetup={handleSeedDemoAndSample}
+          onScan={async () => {
+            await runAction(async () => {
+              setScanResults(await client.scanInstruments());
+            }, 'Scanned instruments.');
+          }}
+          onGenerateSignals={async (instId, code) =>
+            runAction(async () => {
+              const gen = await client.generateSignals(instId, code);
+              setSignals(await client.listSignals());
+              return gen;
+            }, 'Signals evaluated and persisted.')
+          }
+          onEvaluateRisk={async (acctId, instId, sigId) =>
+            runAction(async () => {
+              const ev = await client.evaluateRisk({
+                account_id: acctId,
+                instrument_id: instId,
+                ...(sigId ? { signal_id: sigId } : {}),
+              });
+              await refreshAccountScoped(acctId);
+              return ev;
+            })
+          }
+          onSubmitOrder={async (params) =>
+            runAction(async () => {
+              const ord = await client.submitOrder({
+                ...params,
+                side: 'buy',
+                order_type: 'market_cap',
+                idempotency_key: `ui-${params.signal_id}-${Date.now()}`,
+              });
+              await refreshAccountScoped(params.account_id);
+              return ord;
+            }, 'Submitted paper buy order.')
+          }
+          onExecuteOrder={async (orderId) => {
+            await runAction(async () => {
+              await client.executeOrder(orderId);
+              await refreshAccountScoped(selectedAccountId);
+            }, 'Executed fill and updated position & portfolio.');
+          }}
+          onClosePosition={async (posId) => {
+            await runAction(async () => {
+              await client.closePosition(posId);
+              await refreshAccountScoped(selectedAccountId);
+            }, 'Closed position and wrote trade journal entry.');
+          }}
+        />
+      )}
+
+      {activePage === 'backtesting' && (
+        <BacktestingPage
+          instruments={instruments}
+          result={backtestResult}
+          busy={busy}
+          onRunBacktest={async (params) => {
+            await runAction(async () => {
+              setBacktestResult(await client.runBacktest(params));
+            }, 'Completed backtest simulation.');
+          }}
+        />
+      )}
+
+      {activePage === 'settings' && (
+        <SettingsPage
+          apiBaseUrl={apiBaseUrl}
+          apiToken={apiToken}
+          health={health}
+          healthDetails={healthDetails}
+          onSaveConnection={handleConnectToken}
+        />
+      )}
+    </Layout>
+  );
+}
