@@ -4,9 +4,15 @@ import type {
   AuditLogItem,
   BacktestRunResult,
   Candle,
+  CorporateActionItem,
   HealthDetailsResponse,
   HealthResponse,
+  HistoricalIngestPayload,
+  HistoricalIngestResult,
+  IngestionLogItem,
   Instrument,
+  InstrumentCoverageItem,
+  InstrumentMappingItem,
   InstrumentScanItem,
   JournalEntry,
   LegendStatus,
@@ -15,6 +21,7 @@ import type {
   PaperRunSummary,
   PortfolioSummary,
   PositionItem,
+  ProviderStatusItem,
   RiskDecision,
   RiskEvaluation,
   RiskLimit,
@@ -147,6 +154,46 @@ export class LegendQuantClient {
 
   listInstruments(): Promise<Instrument[]> {
     return this.request<Instrument[]>('/api/v1/instruments');
+  }
+
+  listProviders(): Promise<ProviderStatusItem[]> {
+    return this.request<ProviderStatusItem[]>('/api/v1/market-data/providers');
+  }
+
+  listDataCoverage(): Promise<InstrumentCoverageItem[]> {
+    return this.request<InstrumentCoverageItem[]>('/api/v1/market-data/coverage');
+  }
+
+  ingestHistoricalData(body: HistoricalIngestPayload): Promise<HistoricalIngestResult> {
+    return this.request<HistoricalIngestResult>('/api/v1/market-data/ingest-historical', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  listIngestionLogs(params?: {
+    provider?: string;
+    symbol?: string;
+    limit?: number;
+  }): Promise<IngestionLogItem[]> {
+    const query = new URLSearchParams();
+    if (params?.provider) query.set('provider', params.provider);
+    if (params?.symbol) query.set('symbol', params.symbol);
+    if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
+    return this.request<IngestionLogItem[]>(
+      `/api/v1/market-data/ingestion-logs${qs ? `?${qs}` : ''}`,
+    );
+  }
+
+  listInstrumentMappings(instrumentId: string): Promise<InstrumentMappingItem[]> {
+    return this.request<InstrumentMappingItem[]>(`/api/v1/instruments/${instrumentId}/mappings`);
+  }
+
+  listCorporateActions(instrumentId: string): Promise<CorporateActionItem[]> {
+    return this.request<CorporateActionItem[]>(
+      `/api/v1/instruments/${instrumentId}/corporate-actions`,
+    );
   }
 
   ingestSampleData(): Promise<SampleIngestResponse> {

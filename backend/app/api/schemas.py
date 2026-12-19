@@ -168,6 +168,38 @@ class ProviderStatusResponse(BaseModel):
     message: str
     checked_at: str
     capabilities: ProviderCapabilityResponse
+    last_status: str | None = None
+    last_success_at: datetime | None = None
+    last_error_at: datetime | None = None
+    last_error_message: str | None = None
+    recent_success_count: int = 0
+    recent_failure_count: int = 0
+
+
+class InstrumentCoverageResponse(BaseModel):
+    instrument_id: str
+    symbol: str
+    exchange: str
+    name: str
+    provenance: str
+    is_sample: bool
+    sector: str | None
+    isin: str | None
+    timeframe: str
+    candle_count: int
+    earliest_bar_time: datetime | None
+    latest_bar_time: datetime | None
+    sources: list[str]
+    mapped_providers: list[str]
+    missing_sessions_count: int
+    missing_sessions: list[str]
+    duplicate_records_count: int
+    invalid_ohlcv_count: int
+    corporate_actions_count: int
+    earliest_action_date: date | None
+    latest_action_date: date | None
+    last_ingested_at: datetime | None
+    last_ingestion_status: str | None
 
 
 class HistoricalIngestRequest(StrictModel):
@@ -184,6 +216,7 @@ class HistoricalIngestRequest(StrictModel):
     isin: str | None = Field(default=None, max_length=20)
     sector: str | None = Field(default=None, max_length=100)
     allow_missing_sessions: bool = False
+    prevent_duplicate_range: bool = False
 
 
 class HistoricalIngestResponse(BaseModel):

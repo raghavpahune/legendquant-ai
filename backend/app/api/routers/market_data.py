@@ -16,6 +16,7 @@ from app.api.schemas import (
     HistoricalIngestRequest,
     HistoricalIngestResponse,
     IngestionLogResponse,
+    InstrumentCoverageResponse,
     InstrumentMappingResponse,
     InstrumentResponse,
     InstrumentScanResponse,
@@ -25,15 +26,18 @@ from app.api.schemas import (
     SampleIngestResponse,
 )
 from app.core.config import Settings
+from app.core.logging import redact_text
 from app.market_data.calendar import normalize_exchange_symbol
 from app.market_data.providers import HistoricalFetchRequest, ProviderRegistry
 from app.market_data.sample import load_sample_bars
 from app.models.tables import Candle, Instrument
 from app.services import (
+    get_data_coverage,
     ingest_bars,
     ingest_from_provider,
     list_ingestion_logs,
     scan_instruments,
+    summarize_provider_logs,
 )
 
 router = APIRouter(
@@ -86,34 +90,61 @@ def list_candles(
 @router.get("/providers", response_model=list[ProviderStatusResponse])
 def list_market_data_providers(
     registry: ProviderRegistry = Depends(get_provider_registry),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> list[ProviderStatusResponse]:
     reports = registry.health_report()
-    return [
-        ProviderStatusResponse(
-            provider=item.provider,
-            configured=item.configured,
-            healthy=item.healthy,
-            status=item.status,
-            latency_ms=item.latency_ms,
-            message=item.message,
-            checked_at=item.checked_at,
-            capabilities=ProviderCapabilityResponse(
-                name=item.capabilities.name,
-                display_name=item.capabilities.display_name,
-                exchanges=list(item.capabilities.exchanges),
-                supports_daily=item.capabilities.supports_daily,
-                supports_intraday=item.capabilities.supports_intraday,
-                supported_timeframes=list(item.capabilities.supported_timeframes),
-                supports_corporate_actions=item.capabilities.supports_corporate_actions,
-                pricing_summary=item.capabilities.pricing_summary,
-                rate_limit_summary=item.capabilities.rate_limit_summary,
-                historical_coverage_summary=item.capabilities.historical_coverage_summary,
-                requires_credentials=item.capabilities.requires_credentials,
-                license_notes=item.capabilities.license_notes,
-            ),
+    log_summaries = summarize_provider_logs(session)
+    secrets = list(settings.sensitive_secrets())
+    if settings.api_token:
+        secrets.append(settings.api_token)
+    results: list[ProviderStatusResponse] = []
+    for item in reports:
+        summary = log_summaries.get(item.provider)
+        results.append(
+            ProviderStatusResponse(
+                provider=item.provider,
+                configured=item.configured,
+                healthy=item.healthy,
+                status=item.status,
+                latency_ms=item.latency_ms,
+                message=redact_text(item.message, secrets),
+                checked_at=item.checked_at,
+                capabilities=ProviderCapabilityResponse(
+                    name=item.capabilities.name,
+                    display_name=item.capabilities.display_name,
+                    exchanges=list(item.capabilities.exchanges),
+                    supports_daily=item.capabilities.supports_daily,
+                    supports_intraday=item.capabilities.supports_intraday,
+                    supported_timeframes=list(item.capabilities.supported_timeframes),
+                    supports_corporate_actions=item.capabilities.supports_corporate_actions,
+                    pricing_summary=item.capabilities.pricing_summary,
+                    rate_limit_summary=item.capabilities.rate_limit_summary,
+                    historical_coverage_summary=item.capabilities.historical_coverage_summary,
+                    requires_credentials=item.capabilities.requires_credentials,
+                    license_notes=item.capabilities.license_notes,
+                ),
+                last_status=summary.last_status if summary else None,
+                last_success_at=summary.last_success_at if summary else None,
+                last_error_at=summary.last_error_at if summary else None,
+                last_error_message=(
+                    redact_text(summary.last_error_message, secrets)
+                    if summary and summary.last_error_message
+                    else None
+                ),
+                recent_success_count=summary.recent_success_count if summary else 0,
+                recent_failure_count=summary.recent_failure_count if summary else 0,
+            )
         )
-        for item in reports
-    ]
+    return results
+
+
+@router.get("/coverage", response_model=list[InstrumentCoverageResponse])
+def get_market_data_coverage(
+    session: Session = Depends(get_db_session),
+) -> list[InstrumentCoverageResponse]:
+    items = get_data_coverage(session)
+    return [InstrumentCoverageResponse(**item.__dict__) for item in items]
 
 
 @router.post("/ingest-historical", response_model=HistoricalIngestResponse)
@@ -143,6 +174,7 @@ def ingest_historical_market_data(
         provider_name=payload.provider,
         request=fetch_req,
         allow_missing_sessions=payload.allow_missing_sessions,
+        prevent_duplicate_range=payload.prevent_duplicate_range,
         log_session_factory=session_factory,
     )
     return HistoricalIngestResponse(
@@ -172,9 +204,18 @@ def get_market_data_ingestion_logs(
     symbol: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=500),
     session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> list[IngestionLogResponse]:
     rows = list_ingestion_logs(session, provider=provider, symbol=symbol, limit=limit)
-    return [IngestionLogResponse.model_validate(row) for row in rows]
+    secrets = list(settings.sensitive_secrets())
+    if settings.api_token:
+        secrets.append(settings.api_token)
+    out: list[IngestionLogResponse] = []
+    for row in rows:
+        item = IngestionLogResponse.model_validate(row)
+        item.error_message = redact_text(item.error_message, secrets)
+        out.append(item)
+    return out
 
 
 @router.post("/scan", response_model=list[InstrumentScanResponse])

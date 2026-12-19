@@ -8,8 +8,8 @@ interface PriceChartProps {
 export function PriceChart({ candles, symbol }: PriceChartProps) {
   if (candles.length === 0) {
     return (
-      <p style={{ color: '#475569', fontSize: 14 }}>
-        No candles stored yet. Ingest the sample CSV to inspect price history.
+      <p className="muted" style={{ fontSize: 14 }}>
+        No candles stored yet. Ingest market data or the sample CSV to inspect price history.
       </p>
     );
   }
@@ -48,27 +48,27 @@ export function PriceChart({ candles, symbol }: PriceChartProps) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
         <strong>{symbol} Close vs SMA(10)</strong>
-        <span style={{ color: '#475569' }}>
+        <span className="muted">
           Close (blue) · SMA-10 (amber) · {candles.length} bars
         </span>
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        style={{ width: '100%', maxWidth: width, height: 'auto', border: '1px solid #e2e8f0', borderRadius: 6, background: '#ffffff' }}
+        className="chart-frame"
         role="img"
         aria-label={`${symbol} closing price chart`}
       >
-        <line x1={left} y1={top} x2={left} y2={height - bottom} stroke="#cbd5e1" />
-        <line x1={left} y1={height - bottom} x2={width - right} y2={height - bottom} stroke="#cbd5e1" />
-        <text x={8} y={top + 10} fontSize={11} fill="#475569">
+        <line x1={left} y1={top} x2={left} y2={height - bottom} stroke="var(--chart-axis)" />
+        <line x1={left} y1={height - bottom} x2={width - right} y2={height - bottom} stroke="var(--chart-axis)" />
+        <text x={8} y={top + 10} fontSize={11} fill="var(--chart-text)">
           {hi.toFixed(2)}
         </text>
-        <text x={8} y={height - bottom} fontSize={11} fill="#475569">
+        <text x={8} y={height - bottom} fontSize={11} fill="var(--chart-text)">
           {lo.toFixed(2)}
         </text>
-        <polyline fill="none" stroke="#1d4ed8" strokeWidth={2} points={closePoints} />
+        <polyline fill="none" stroke="var(--chart-line)" strokeWidth={2} points={closePoints} />
         {smaPoints.length > 1 && (
-          <polyline fill="none" stroke="#d97706" strokeWidth={2} strokeDasharray="5 3" points={smaPoints.join(' ')} />
+          <polyline fill="none" stroke="var(--chart-sma)" strokeWidth={2} strokeDasharray="5 3" points={smaPoints.join(' ')} />
         )}
       </svg>
     </div>

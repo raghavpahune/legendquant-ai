@@ -6,6 +6,7 @@ export type PageId =
   | 'trades'
   | 'strategies'
   | 'scanner'
+  | 'data-manager'
   | 'risk'
   | 'paper'
   | 'backtesting'
@@ -61,7 +62,143 @@ export interface Instrument {
   currency: string;
   is_sample: number;
   provenance: string;
+  sector?: string | null;
+  isin?: string | null;
+  lot_size?: number;
   created_at: string;
+}
+
+export interface ProviderCapability {
+  name: string;
+  display_name: string;
+  exchanges: string[];
+  supports_daily: boolean;
+  supports_intraday: boolean;
+  supported_timeframes: string[];
+  supports_corporate_actions: boolean;
+  pricing_summary: string;
+  rate_limit_summary: string;
+  historical_coverage_summary: string;
+  requires_credentials: boolean;
+  license_notes: string;
+}
+
+export interface ProviderStatusItem {
+  provider: string;
+  configured: boolean;
+  healthy: boolean;
+  status: 'healthy' | 'unconfigured' | 'degraded' | 'unreachable' | string;
+  latency_ms: number | null;
+  message: string;
+  checked_at: string;
+  capabilities: ProviderCapability;
+  last_status: string | null;
+  last_success_at: string | null;
+  last_error_at: string | null;
+  last_error_message: string | null;
+  recent_success_count: number;
+  recent_failure_count: number;
+}
+
+export interface InstrumentMappingItem {
+  id: string;
+  instrument_id: string;
+  provider: string;
+  exchange: string;
+  provider_symbol: string;
+  provider_token: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CorporateActionItem {
+  id: string;
+  instrument_id: string;
+  action_type: string;
+  ex_date: string;
+  ratio_numerator: string | null;
+  ratio_denominator: string | null;
+  cash_amount: string | null;
+  source: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface HistoricalIngestPayload {
+  provider: 'historical_csv' | 'kite_connect' | 'upstox' | 'angel_one' | 'mock';
+  symbol: string;
+  exchange?: string | null;
+  timeframe?: string;
+  start_date?: string | null;
+  end_date?: string | null;
+  provider_symbol?: string | null;
+  provider_token?: string | null;
+  csv_path?: string | null;
+  corporate_actions_path?: string | null;
+  isin?: string | null;
+  sector?: string | null;
+  allow_missing_sessions?: boolean;
+  prevent_duplicate_range?: boolean;
+}
+
+export interface HistoricalIngestResult {
+  provider: string;
+  provenance: string;
+  status: string;
+  instrument: Instrument;
+  mapping: InstrumentMappingItem | null;
+  candles_fetched: number;
+  candles_inserted: number;
+  candles_skipped_duplicate: number;
+  total_candles: number;
+  corporate_actions_inserted: number;
+  missing_sessions: string[];
+  warnings: string[];
+  log_id: string;
+}
+
+export interface IngestionLogItem {
+  id: string;
+  provider: string;
+  instrument_id: string | null;
+  symbol: string;
+  exchange: string;
+  timeframe: string;
+  provenance: string;
+  status: 'success' | 'partial' | 'rejected' | 'failed' | string;
+  bars_fetched: number;
+  bars_inserted: number;
+  bars_skipped_duplicate: number;
+  missing_sessions_count: number;
+  invalid_bars_count: number;
+  error_message: string;
+  created_at: string;
+}
+
+export interface InstrumentCoverageItem {
+  instrument_id: string;
+  symbol: string;
+  exchange: string;
+  name: string;
+  provenance: string;
+  is_sample: boolean;
+  sector: string | null;
+  isin: string | null;
+  timeframe: string;
+  candle_count: number;
+  earliest_bar_time: string | null;
+  latest_bar_time: string | null;
+  sources: string[];
+  mapped_providers: string[];
+  missing_sessions_count: number;
+  missing_sessions: string[];
+  duplicate_records_count: number;
+  invalid_ohlcv_count: number;
+  corporate_actions_count: number;
+  earliest_action_date: string | null;
+  latest_action_date: string | null;
+  last_ingested_at: string | null;
+  last_ingestion_status: string | null;
 }
 
 export interface Candle {

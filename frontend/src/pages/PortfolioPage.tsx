@@ -158,7 +158,7 @@ export function PortfolioPage({
       {selectedAccount?.account_type === 'synthetic_demo' && (
         <div className="card">
           <h3 className="card-title">Reset Synthetic Demo Account</h3>
-          <p style={{ fontSize: 13, color: '#475569', marginTop: 0 }}>
+          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
             Restricted strictly to <code>demo_synthetic</code>. User paper accounts cannot be reset here, and audit logs are always preserved.
           </p>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: 14 }}>

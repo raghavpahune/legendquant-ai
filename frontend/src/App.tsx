@@ -3,6 +3,7 @@ import { ApiError, LegendQuantClient } from './api/client';
 import { Layout } from './components/Layout';
 import { BacktestingPage } from './pages/BacktestingPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { DataManagerPage } from './pages/DataManagerPage';
 import { MarketScannerPage } from './pages/MarketScannerPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { PaperTradingPage } from './pages/PaperTradingPage';
@@ -12,6 +13,14 @@ import { RiskManagementPage } from './pages/RiskManagementPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StrategyLibraryPage } from './pages/StrategyLibraryPage';
 import { TradesPage } from './pages/TradesPage';
+import {
+  applyDocumentTheme,
+  persistThemePreference,
+  readStoredThemePreference,
+  resolveTheme,
+  type ResolvedTheme,
+  type ThemePreference,
+} from './theme';
 import type {
   Account,
   AuditLogItem,
@@ -19,7 +28,11 @@ import type {
   Candle,
   HealthDetailsResponse,
   HealthResponse,
+  HistoricalIngestPayload,
+  HistoricalIngestResult,
+  IngestionLogItem,
   Instrument,
+  InstrumentCoverageItem,
   InstrumentScanItem,
   JournalEntry,
   LegendStatus,
@@ -28,6 +41,7 @@ import type {
   PaperRunSummary,
   PortfolioSummary,
   PositionItem,
+  ProviderStatusItem,
   RiskDecision,
   RiskLimit,
   SignalItem,
@@ -46,6 +60,12 @@ export function App({
   initialPage = 'dashboard',
 }: AppProps) {
   const [activePage, setActivePage] = useState<PageId>(initialPage);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
+    readStoredThemePreference(),
+  );
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    applyDocumentTheme(readStoredThemePreference()),
+  );
   const [apiBaseUrl, setApiBaseUrl] = useState('');
   const [apiToken, setApiToken] = useState(initialToken);
   const [tokenPrompt, setTokenPrompt] = useState(initialToken);
@@ -73,6 +93,10 @@ export function App({
   const [audits, setAudits] = useState<AuditLogItem[]>([]);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [candles, setCandles] = useState<Candle[]>([]);
+  const [providers, setProviders] = useState<ProviderStatusItem[]>([]);
+  const [coverage, setCoverage] = useState<InstrumentCoverageItem[]>([]);
+  const [ingestionLogs, setIngestionLogs] = useState<IngestionLogItem[]>([]);
+  const [lastIngest, setLastIngest] = useState<HistoricalIngestResult | null>(null);
   const [scanResults, setScanResults] = useState<InstrumentScanItem[]>([]);
   const [strategies, setStrategies] = useState<StrategyDefinition[]>([]);
   const [legends, setLegends] = useState<LegendStatus[]>([]);
@@ -81,6 +105,43 @@ export function App({
   const [lastRun, setLastRun] = useState<PaperRunSummary | null>(null);
 
   const isAuthenticated = healthDetails !== null;
+
+  useEffect(() => {
+    setResolvedTheme(applyDocumentTheme(themePreference));
+    persistThemePreference(themePreference);
+
+    if (
+      themePreference !== 'system' ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return undefined;
+    }
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => {
+      setResolvedTheme(applyDocumentTheme('system'));
+    };
+    media.addEventListener?.('change', onChange);
+    return () => {
+      media.removeEventListener?.('change', onChange);
+    };
+  }, [themePreference]);
+
+  const handleToggleTheme = () => {
+    const nextTheme: ThemePreference = resolveTheme(themePreference) === 'dark' ? 'light' : 'dark';
+    setThemePreference(nextTheme);
+  };
+
+  const refreshDataManager = useCallback(async () => {
+    const [provList, covList, logList] = await Promise.all([
+      client.listProviders(),
+      client.listDataCoverage(),
+      client.listIngestionLogs({ limit: 100 }),
+    ]);
+    setProviders(provList);
+    setCoverage(covList);
+    setIngestionLogs(logList);
+  }, [client]);
 
   const refreshAccountScoped = useCallback(
     async (accountId: string) => {
@@ -119,20 +180,27 @@ export function App({
       setHealth(h);
       if (!forceAuthFetch && !initialClient) return;
 
-      const [details, acctList, instList, stratList, legendList, sigList] = await Promise.all([
-        client.healthDetails(),
-        client.listAccounts(),
-        client.listInstruments(),
-        client.listStrategies(),
-        client.listLegends(),
-        client.listSignals(),
-      ]);
+      const [details, acctList, instList, stratList, legendList, sigList, provList, covList, logList] =
+        await Promise.all([
+          client.healthDetails(),
+          client.listAccounts(),
+          client.listInstruments(),
+          client.listStrategies(),
+          client.listLegends(),
+          client.listSignals(),
+          client.listProviders(),
+          client.listDataCoverage(),
+          client.listIngestionLogs({ limit: 100 }),
+        ]);
       setHealthDetails(details);
       setAccounts(acctList);
       setInstruments(instList);
       setStrategies(stratList);
       setLegends(legendList);
       setSignals(sigList);
+      setProviders(provList);
+      setCoverage(covList);
+      setIngestionLogs(logList);
 
       const chosenAcctId =
         (preferredAccountId && acctList.some((a) => a.id === preferredAccountId)
@@ -231,6 +299,36 @@ export function App({
     }, 'Sample paper-trading workflow persisted to database.');
   };
 
+  const handleIngestHistorical = async (
+    payload: HistoricalIngestPayload,
+  ): Promise<HistoricalIngestResult> => {
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await client.ingestHistoricalData(payload);
+      setLastIngest(res);
+      setInstruments(await client.listInstruments());
+      await refreshDataManager();
+      setStatusMsg(
+        `Historical ingestion ${res.status} (${res.provider}): ${res.candles_inserted} inserted, ${res.candles_skipped_duplicate} skipped duplicate.`,
+      );
+      return res;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Historical ingestion failed';
+      setErrorMsg(msg);
+      // Always reload logs & provider health so rejected/failed attempts are immediately visible
+      try {
+        await refreshDataManager();
+      } catch {
+        // Ignore secondary refresh error if primary endpoint was unreachable
+      }
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Layout
       activePage={activePage}
@@ -240,21 +338,24 @@ export function App({
       onSelectAccount={handleSelectAccount}
       isAuthenticated={isAuthenticated}
       liveTradingEnabled={health?.live_trading_enabled ?? false}
+      resolvedTheme={resolvedTheme}
+      onToggleTheme={handleToggleTheme}
     >
       {!isAuthenticated && activePage !== 'settings' && (
         <div className="card">
           <h3 className="card-title">API Authentication Required (Fail-Closed)</h3>
-          <p style={{ marginTop: 0, fontSize: 14, color: '#475569' }}>
+          <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>
             Enter your server <code>API_TOKEN</code> to connect to the FastAPI backend. The token is stored in React memory only.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <input
               aria-label="API Token"
               type="password"
+              className="control-input"
               value={tokenPrompt}
               onChange={(e) => setTokenPrompt(e.target.value)}
               placeholder="Paste API_TOKEN"
-              style={{ padding: '8px 10px', border: '1px solid #dce2ec', borderRadius: 6, minWidth: 260 }}
+              style={{ minWidth: 260 }}
             />
             <button
               type="button"
@@ -386,6 +487,25 @@ export function App({
         />
       )}
 
+      {activePage === 'data-manager' && (
+        <DataManagerPage
+          providers={providers}
+          coverage={coverage}
+          logs={ingestionLogs}
+          instruments={instruments}
+          lastIngest={lastIngest}
+          busy={busy}
+          onRefresh={async () => {
+            await runAction(async () => {
+              setInstruments(await client.listInstruments());
+              await refreshDataManager();
+            }, 'Refreshed provider health, coverage, and ingestion logs.');
+          }}
+          onIngestHistorical={handleIngestHistorical}
+          onLoadCorporateActions={(instId) => client.listCorporateActions(instId)}
+        />
+      )}
+
       {activePage === 'risk' && (
         <RiskManagementPage
           accountId={selectedAccountId}
@@ -486,6 +606,9 @@ export function App({
           apiToken={apiToken}
           health={health}
           healthDetails={healthDetails}
+          themePreference={themePreference}
+          resolvedTheme={resolvedTheme}
+          onChangeThemePreference={setThemePreference}
           onSaveConnection={handleConnectToken}
         />
       )}

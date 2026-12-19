@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,6 +12,7 @@ from app.database.session import session_scope
 from app.market_data.bars import Bar
 from app.market_data.calendar import (
     KNOWN_NSE_BSE_HOLIDAYS,
+    MARKET_TZ,
     is_indian_session_time,
     missing_exchange_sessions,
     normalize_exchange_symbol,
@@ -22,7 +23,12 @@ from app.market_data.providers import (
     MarketDataProviderError,
     ProviderRegistry,
 )
-from app.market_data.quality import parse_timestamp, series_issues, validate_ohlc
+from app.market_data.quality import (
+    duplicate_timestamps,
+    parse_timestamp,
+    series_issues,
+    validate_ohlc,
+)
 from app.models.tables import (
     Candle,
     CorporateAction,
@@ -49,6 +55,43 @@ class ProviderIngestionSummary:
     warnings: list[str]
     log_id: str
     status: str
+
+
+@dataclass(frozen=True)
+class ProviderLogSummary:
+    last_status: str | None
+    last_success_at: datetime | None
+    last_error_at: datetime | None
+    last_error_message: str | None
+    recent_success_count: int
+    recent_failure_count: int
+
+
+@dataclass(frozen=True)
+class InstrumentCoverageSummary:
+    instrument_id: str
+    symbol: str
+    exchange: str
+    name: str
+    provenance: str
+    is_sample: bool
+    sector: str | None
+    isin: str | None
+    timeframe: str
+    candle_count: int
+    earliest_bar_time: datetime | None
+    latest_bar_time: datetime | None
+    sources: list[str]
+    mapped_providers: list[str]
+    missing_sessions_count: int
+    missing_sessions: list[str]
+    duplicate_records_count: int
+    invalid_ohlcv_count: int
+    corporate_actions_count: int
+    earliest_action_date: date | None
+    latest_action_date: date | None
+    last_ingested_at: datetime | None
+    last_ingestion_status: str | None
 
 
 def ingest_bars(
@@ -266,6 +309,146 @@ def list_ingestion_logs(
     return list(session.scalars(stmt).all())
 
 
+def summarize_provider_logs(session: Session) -> dict[str, ProviderLogSummary]:
+    """Summarize latest status, last success, and last error per provider from ingestion logs."""
+    rows = list(
+        session.scalars(
+            select(MarketDataIngestionLog).order_by(MarketDataIngestionLog.created_at.desc())
+        ).all()
+    )
+    grouped: dict[str, list[MarketDataIngestionLog]] = {}
+    for row in rows:
+        grouped.setdefault(row.provider, []).append(row)
+
+    summaries: dict[str, ProviderLogSummary] = {}
+    for provider_name, entries in grouped.items():
+        latest = entries[0]
+        successes = [e for e in entries if e.status in {"success", "partial"}]
+        failures = [e for e in entries if e.status in {"failed", "rejected"}]
+        last_success_at = successes[0].created_at if successes else None
+        last_error_at = failures[0].created_at if failures else None
+        last_error_message = (failures[0].error_message or None) if failures else None
+        summaries[provider_name] = ProviderLogSummary(
+            last_status=latest.status,
+            last_success_at=last_success_at,
+            last_error_at=last_error_at,
+            last_error_message=last_error_message,
+            recent_success_count=len(successes),
+            recent_failure_count=len(failures),
+        )
+    return summaries
+
+
+def get_data_coverage(session: Session) -> list[InstrumentCoverageSummary]:
+    """Compute persisted data coverage, gaps, duplicates, invalid OHLCV, and corporate-action stats."""
+    instruments = list(
+        session.scalars(
+            select(Instrument).order_by(Instrument.is_sample.asc(), Instrument.symbol.asc())
+        ).all()
+    )
+    all_logs = list(
+        session.scalars(
+            select(MarketDataIngestionLog).order_by(MarketDataIngestionLog.created_at.desc())
+        ).all()
+    )
+    all_mappings = list(session.scalars(select(InstrumentSymbolMapping)).all())
+    all_actions = list(
+        session.scalars(select(CorporateAction).order_by(CorporateAction.ex_date.asc())).all()
+    )
+
+    mappings_by_inst: dict[str, list[str]] = {}
+    for m in all_mappings:
+        mappings_by_inst.setdefault(m.instrument_id, []).append(m.provider)
+
+    actions_by_inst: dict[str, list[CorporateAction]] = {}
+    for act in all_actions:
+        actions_by_inst.setdefault(act.instrument_id, []).append(act)
+
+    logs_by_key: dict[tuple[str, str, str], list[MarketDataIngestionLog]] = {}
+    for lg in all_logs:
+        logs_by_key.setdefault((lg.symbol, lg.exchange, lg.timeframe), []).append(lg)
+
+    coverage: list[InstrumentCoverageSummary] = []
+    for inst in instruments:
+        candles = list(
+            session.scalars(
+                select(Candle)
+                .where(Candle.instrument_id == inst.id)
+                .order_by(Candle.timeframe.asc(), Candle.bar_time.asc())
+            ).all()
+        )
+        by_tf: dict[str, list[Candle]] = {}
+        for c in candles:
+            by_tf.setdefault(c.timeframe, []).append(c)
+
+        timeframes = sorted(by_tf.keys()) if by_tf else ["1d"]
+        mapped_providers = sorted(set(mappings_by_inst.get(inst.id, [])))
+        inst_actions = actions_by_inst.get(inst.id, [])
+        earliest_action = inst_actions[0].ex_date if inst_actions else None
+        latest_action = inst_actions[-1].ex_date if inst_actions else None
+
+        for tf in timeframes:
+            rows = by_tf.get(tf, [])
+            tf_logs = logs_by_key.get((inst.symbol, inst.exchange, tf), [])
+            last_log = tf_logs[0] if tf_logs else None
+            dup_logged = sum(lg.bars_skipped_duplicate for lg in tf_logs)
+            invalid_logged = sum(lg.invalid_bars_count for lg in tf_logs)
+
+            if rows:
+                bar_times_ist = [r.bar_time.astimezone(MARKET_TZ).isoformat() for r in rows]
+                missing = (
+                    missing_exchange_sessions(bar_times_ist, exchange=inst.exchange, timeframe="1d")
+                    if tf == "1d"
+                    else []
+                )
+                dup_series = len(duplicate_timestamps(bar_times_ist))
+                invalid_stored = sum(
+                    1
+                    for r in rows
+                    if validate_ohlc(r.open, r.high, r.low, r.close, r.volume) != "ok"
+                    or r.quality_status != "ok"
+                )
+                sources = sorted({r.source for r in rows})
+                earliest_bt = rows[0].bar_time.astimezone(timezone.utc)
+                latest_bt = rows[-1].bar_time.astimezone(timezone.utc)
+            else:
+                missing = []
+                dup_series = 0
+                invalid_stored = 0
+                sources = []
+                earliest_bt = None
+                latest_bt = None
+
+            coverage.append(
+                InstrumentCoverageSummary(
+                    instrument_id=inst.id,
+                    symbol=inst.symbol,
+                    exchange=inst.exchange,
+                    name=inst.name,
+                    provenance=inst.provenance,
+                    is_sample=bool(inst.is_sample),
+                    sector=inst.sector,
+                    isin=inst.isin,
+                    timeframe=tf,
+                    candle_count=len(rows),
+                    earliest_bar_time=earliest_bt,
+                    latest_bar_time=latest_bt,
+                    sources=sources,
+                    mapped_providers=mapped_providers,
+                    missing_sessions_count=len(missing),
+                    missing_sessions=missing[:25],
+                    duplicate_records_count=dup_series + dup_logged,
+                    invalid_ohlcv_count=invalid_stored + invalid_logged,
+                    corporate_actions_count=len(inst_actions),
+                    earliest_action_date=earliest_action,
+                    latest_action_date=latest_action,
+                    last_ingested_at=last_log.created_at if last_log else None,
+                    last_ingestion_status=last_log.status if last_log else None,
+                )
+            )
+    return coverage
+
+
 def _write_failure_ingestion_log(
     session: Session,
     *,
@@ -324,6 +507,7 @@ def ingest_from_provider(
     request: HistoricalFetchRequest,
     holidays: Iterable[date] | None = None,
     allow_missing_sessions: bool = False,
+    prevent_duplicate_range: bool = False,
     log_session_factory: sessionmaker[Session] | None = None,
 ) -> ProviderIngestionSummary:
     """Fetch, normalize, validate, and persist NSE/BSE bars from a registered provider.
@@ -481,6 +665,42 @@ def ingest_from_provider(
             error_message=msg,
         )
         raise ValueError(msg)
+
+    if existing_inst is not None and prevent_duplicate_range:
+        existing_utc_times = set(
+            session.scalars(
+                select(Candle.bar_time).where(
+                    Candle.instrument_id == existing_inst.id,
+                    Candle.timeframe == resolved_request.timeframe,
+                )
+            ).all()
+        )
+        overlap_count = sum(
+            1
+            for bar in fetch_result.bars
+            if parse_timestamp(bar.bar_time).astimezone(timezone.utc) in existing_utc_times
+        )
+        if overlap_count > 0:
+            msg = (
+                f"Duplicate ingestion prevented: {overlap_count} of {len(fetch_result.bars)} "
+                f"bars already exist for {clean_sym}@{clean_exch} ({resolved_request.timeframe})."
+            )
+            _write_failure_ingestion_log(
+                session,
+                log_session_factory=log_session_factory,
+                provider=provider.name,
+                instrument_id=existing_inst.id,
+                symbol=clean_sym,
+                exchange=clean_exch,
+                timeframe=resolved_request.timeframe,
+                provenance=fetch_result.provenance,
+                status="rejected",
+                bars_fetched=len(fetch_result.bars),
+                missing_sessions_count=len(missing_sessions),
+                invalid_bars_count=0,
+                error_message=msg,
+            )
+            raise ValueError(msg)
 
     meta = fetch_result.instrument_metadata
     instrument = get_or_create_instrument(

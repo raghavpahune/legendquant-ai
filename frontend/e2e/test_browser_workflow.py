@@ -81,7 +81,7 @@ def main() -> None:
         exe_path = str(CHROME_PATH if CHROME_PATH.exists() else EDGE_PATH)
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=exe_path, headless=True)
-            context = browser.new_context(viewport={"width": 1366, "height": 900})
+            context = browser.new_context(viewport={"width": 1366, "height": 900}, color_scheme="light")
             page = context.new_page()
 
             page_errors: list[str] = []
@@ -116,6 +116,17 @@ def main() -> None:
             page.get_by_text("API Token Active").wait_for()
             page.get_by_text("PAPER ONLY · LIVE DISABLED").wait_for()
 
+            # 2b. Verify Light/Dark Theme Toggle + Persistence Across Reload
+            theme_btn = page.get_by_role("button", name="Switch to Dark Mode")
+            theme_btn.click()
+            assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+            page.reload(wait_until="networkidle")
+            assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+            # Re-authenticate in-memory session after reload
+            page.get_by_label("API Token").fill(TEST_TOKEN)
+            page.get_by_role("button", name="Authenticate Session").click()
+            page.get_by_text("API Token Active").wait_for()
+
             # 3. Seed Demo Account, Sample Strategy & Sample Data
             page.get_by_role("button", name="Seed Demo & Sample Data").click()
             page.get_by_text("SYNTHETIC DEMO ACCOUNT").wait_for()
@@ -137,6 +148,15 @@ def main() -> None:
             page.get_by_role("button", name="Scan Instruments (1d)").click()
             page.get_by_text("LQDEMO@SAMPLE").first.wait_for()
             page.get_by_role("img", name="LQDEMO closing price chart").wait_for()
+
+            # 5b. Verify Phase 4E Data Manager, Provider Health, and Coverage tabs
+            page.get_by_role("button", name="Data Manager").click()
+            page.get_by_role("heading", name="Historical Data Manager & Provider Health").wait_for()
+            page.get_by_role("tab", name="Provider Health").click()
+            page.get_by_text("Zerodha Kite Connect v3").wait_for()
+            page.get_by_role("tab", name="Data Coverage & Quality").click()
+            page.get_by_text("SYNTHETIC SAMPLE (NON-REAL)").first.wait_for()
+            assert page.evaluate("document.documentElement.dataset.theme") == "dark"
 
             # 6. Execute Step 5 Paper Trading Workbench end-to-end
             page.get_by_role("button", name="Paper Trading").click()
@@ -175,10 +195,12 @@ def main() -> None:
 
             page.get_by_role("button", name="Settings").click()
             page.get_by_text("DISABLED (Paper-Only Guard Active)").wait_for()
+            page.get_by_label("Color Theme").select_option("light")
+            assert page.evaluate("document.documentElement.dataset.theme") == "light"
 
             assert not page_errors, f"Page JS errors: {page_errors}"
             assert not console_errors, f"Console errors: {console_errors} | trace={[x for x in api_trace if x.startswith('4') or x.startswith('5')]}"
-            print("E2E BROWSER WORKFLOW PASSED: all 11 views, auth gate, and full paper-trading cycle verified.")
+            print("E2E BROWSER WORKFLOW PASSED: all 12 views, Light/Dark theme persistence, Data Manager, auth gate, and full paper-trading cycle verified.")
             browser.close()
     finally:
         for proc in (frontend_proc, backend_proc):

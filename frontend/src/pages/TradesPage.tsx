@@ -21,7 +21,7 @@ export function TradesPage({ journal }: TradesPageProps) {
 
       <div className="card">
         {journal.length === 0 ? (
-          <p style={{ margin: 0, color: '#475569' }}>
+          <p className="muted" style={{ margin: 0 }}>
             No completed journal entries for this account yet. Close an open position or run the sample workflow.
           </p>
         ) : (
@@ -76,7 +76,7 @@ export function TradesPage({ journal }: TradesPageProps) {
                     </tr>
                     {expandedId === entry.id && (
                       <tr>
-                        <td colSpan={11} style={{ background: '#f8fafc' }}>
+                        <td colSpan={11} className="table-detail-row">
                           <div style={{ fontSize: 13 }}>
                             <div><strong>Signal (UTC):</strong> <span className="mono">{entry.signal_time}</span> · <strong>Entry:</strong> <span className="mono">{entry.entry_time}</span> · <strong>Exit:</strong> <span className="mono">{entry.exit_time}</span></div>
                             <div style={{ marginTop: 6 }}><strong>Explanation:</strong> {entry.explanation}</div>

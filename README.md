@@ -6,7 +6,7 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
 
 ---
 
-## Current Repository Status (Phase 4D)
+## Current Repository Status (Phase 4E)
 
 - **Implemented & Verified:**
   - Decimal financial math (`backend/app/core/money.py`) rejecting binary floats, `NaN`, `Infinity`, and negative prices/fees.
@@ -26,10 +26,10 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
   - Alembic migration system (`alembic.ini`, `backend/alembic/`, `docs/DATABASE_MIGRATIONS.md`) supporting SQLite batch migrations and PostgreSQL compatibility.
   - Atomic database persistence services (`backend/app/services/`, `docs/PERSISTENCE_ARCHITECTURE.md`) connecting sample data -> validation -> strategy -> risk -> orders -> executions -> positions -> trade journal -> audit logs.
   - FastAPI backend (`backend/app/main.py`, `backend/app/api/`) with fail-closed Bearer token auth (`503` when unset, `401` on invalid), sliding-window rate limiting, strict CORS allowlist, security headers, and sanitized error responses.
-  - React + Vite + TypeScript frontend (`frontend/`) with all 11 working views connected to FastAPI endpoints and full step-by-step paper trading workflow.
+  - React + Vite + TypeScript frontend (`frontend/`) with all 12 views connected to FastAPI endpoints, full application-wide Light Mode & Dark Mode (system preference + persisted override across refreshes), Historical Data Manager, Provider Health Dashboard, Data Coverage & Quality Audit, and complete paper-trading workflow.
   - Automated backend `pytest` suite (`backend/tests/`), frontend Vitest suite (`frontend/src/test/`), and Chrome Playwright E2E workflow (`frontend/e2e/test_browser_workflow.py`).
 - **Planned for Future Phases (Not Yet Implemented):**
-  - Multi-stock portfolio scanner & advanced walk-forward backtester (Phases 4E–4G)
+  - Multi-stock portfolio scanner & advanced walk-forward backtester (Phases 4F+)
   - Remaining 16 strategy research modules in `strategies/legends/`
   - Machine-learning / reinforcement-learning workflows
   - Live trading remains strictly disabled (`live_order_routing_enabled() == False`, `is_paper = 1`).

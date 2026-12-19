@@ -129,7 +129,7 @@ export function RiskManagementPage({
           <div className="card">
             <h3 className="card-title">Risk Decision History ({decisions.length})</h3>
             {decisions.length === 0 ? (
-              <p style={{ margin: 0, color: '#475569' }}>No risk evaluations recorded for this account yet.</p>
+              <p className="muted" style={{ margin: 0 }}>No risk evaluations recorded for this account yet.</p>
             ) : (
               <div className="table-wrap">
                 <table>

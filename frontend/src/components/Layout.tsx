@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ResolvedTheme } from '../theme';
 import type { Account, PageId } from '../types';
 
 const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
@@ -9,6 +10,7 @@ const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'trades', label: 'Trades' },
   { id: 'strategies', label: 'Strategy Library' },
   { id: 'scanner', label: 'Market Scanner' },
+  { id: 'data-manager', label: 'Data Manager' },
   { id: 'risk', label: 'Risk Management' },
   { id: 'paper', label: 'Paper Trading' },
   { id: 'backtesting', label: 'Backtesting' },
@@ -23,6 +25,8 @@ interface LayoutProps {
   onSelectAccount: (id: string) => void;
   isAuthenticated: boolean;
   liveTradingEnabled: boolean;
+  resolvedTheme: ResolvedTheme;
+  onToggleTheme: () => void;
   children: ReactNode;
 }
 
@@ -34,9 +38,12 @@ export function Layout({
   onSelectAccount,
   isAuthenticated,
   liveTradingEnabled,
+  resolvedTheme,
+  onToggleTheme,
   children,
 }: LayoutProps) {
   const selectedAccount = accounts.find((a) => a.id === selectedAccountId);
+  const isDark = resolvedTheme === 'dark';
 
   return (
     <div className="app-shell">
@@ -63,19 +70,14 @@ export function Layout({
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-group">
-            <label htmlFor="active-account-select" style={{ fontSize: 13, fontWeight: 600 }}>
+            <label htmlFor="active-account-select" className="topbar-label">
               Account:
             </label>
             <select
               id="active-account-select"
+              className="control-select"
               value={selectedAccountId}
               onChange={(e) => onSelectAccount(e.target.value)}
-              style={{
-                padding: '6px 10px',
-                border: '1px solid #dce2ec',
-                borderRadius: 6,
-                fontSize: 13,
-              }}
             >
               {accounts.length === 0 ? (
                 <option value="">No paper account loaded</option>
@@ -93,6 +95,25 @@ export function Layout({
           </div>
 
           <div className="topbar-group">
+            <button
+              type="button"
+              className="btn btn-secondary theme-toggle"
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-pressed={isDark}
+              onClick={onToggleTheme}
+            >
+              {isDark ? (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+              <span>{isDark ? 'Dark Mode' : 'Light Mode'}</span>
+            </button>
             <span className="badge badge-paper">
               {liveTradingEnabled ? 'LIVE WARNING' : 'PAPER ONLY · LIVE DISABLED'}
             </span>

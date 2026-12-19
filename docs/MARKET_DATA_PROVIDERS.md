@@ -76,8 +76,9 @@ API Request -> normalize symbol/exchange -> resolve stored InstrumentSymbolMappi
 
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /api/v1/market-data/providers` | Returns health (`healthy`/`unconfigured`/`unreachable`) & capability matrix for all registered providers without leaking secrets. |
-| `POST /api/v1/market-data/ingest-historical` | Fetches, validates, and idempotently ingests historical bars & corporate actions for `NSE`/`BSE` equities. Rejects missing sessions unless `allow_missing_sessions=true`. |
+| `GET /api/v1/market-data/providers` | Returns health (`healthy`/`unconfigured`/`unreachable`), recent success/error history (`last_success_at`, `last_error_at`), & capability matrix for all registered providers without leaking secrets. |
+| `GET /api/v1/market-data/coverage` | Computes per-instrument historical date coverage, missing exchange sessions (excluding holidays), duplicate skips, invalid OHLCV counts, and corporate-action counts (`synthetic_sample` strictly isolated). |
+| `POST /api/v1/market-data/ingest-historical` | Fetches, validates, and idempotently ingests historical bars & corporate actions for `NSE`/`BSE` equities. Supports `prevent_duplicate_range=true` overlap guard and `allow_missing_sessions=true`. |
 | `GET /api/v1/market-data/ingestion-logs` | Lists persistent ingestion provenance, bar counts (`fetched`, `inserted`, `skipped_duplicate`), missing sessions, and errors (`filterable` by `provider`, `symbol`). |
 | `GET /api/v1/instruments/{instrument_id}/mappings` | Lists provider symbol/token mappings (`provider_symbol`, `provider_token`) for an instrument. |
 | `POST /api/v1/instruments/{instrument_id}/mappings` | Creates/updates a provider mapping and rejects cross-instrument symbol conflicts. |

@@ -27,13 +27,17 @@ from app.services.instruments import (
 )
 from app.services.journal import list_journal_entries, record_journal_entry
 from app.services.market_data import (
+    InstrumentCoverageSummary,
     ProviderIngestionSummary,
+    ProviderLogSummary,
+    get_data_coverage,
     ingest_bars,
     ingest_from_provider,
     list_corporate_actions,
     list_ingestion_logs,
     load_candles_as_bars,
     record_corporate_actions,
+    summarize_provider_logs,
 )
 from app.services.orders import create_order, update_order_status
 from app.services.paper_execution import (
@@ -73,6 +77,7 @@ __all__ = [
     "DemoAccountProtectionError",
     "DuplicateOrderError",
     "DuplicateSignalError",
+    "InstrumentCoverageSummary",
     "InstrumentScanItem",
     "InsufficientCashError",
     "LiveAccountForbiddenError",
@@ -80,6 +85,7 @@ __all__ = [
     "PersistenceError",
     "PortfolioSummary",
     "ProviderIngestionSummary",
+    "ProviderLogSummary",
     "ProvenanceMismatchError",
     "close_open_position",
     "close_or_reduce_position",
@@ -96,6 +102,7 @@ __all__ = [
     "get_account",
     "get_account_by_name",
     "get_account_with_limits",
+    "get_data_coverage",
     "get_open_position",
     "get_or_create_demo_account",
     "get_or_create_instrument",
@@ -122,6 +129,7 @@ __all__ = [
     "scan_instruments",
     "seed_available_strategies",
     "submit_paper_order",
+    "summarize_provider_logs",
     "to_domain_limits",
     "update_order_status",
     "update_peak_equity",

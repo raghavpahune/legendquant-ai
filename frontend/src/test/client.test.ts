@@ -124,4 +124,51 @@ describe('LegendQuantClient', () => {
     expect(errNet.message).toContain('Verify FastAPI uvicorn is running');
     vi.unstubAllGlobals();
   });
+
+  it('calls Phase 4E Data Manager endpoints with bearer auth and exact query params', async () => {
+    const seen: Array<{ url: string; method: string; auth?: string; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = (init?.headers as Record<string, string>) ?? {};
+        seen.push({
+          url,
+          method: init?.method ?? 'GET',
+          auth: headers.Authorization,
+          body: init?.body ? String(init.body) : undefined,
+        });
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const client = new LegendQuantClient('http://127.0.0.1:8000', 'dm-token');
+    await client.listProviders();
+    await client.listDataCoverage();
+    await client.listIngestionLogs({ provider: 'mock', symbol: 'TCS', limit: 25 });
+    await client.ingestHistoricalData({
+      provider: 'historical_csv',
+      symbol: 'TCS',
+      exchange: 'NSE',
+      timeframe: '1d',
+      prevent_duplicate_range: true,
+    });
+    await client.listCorporateActions('inst-tcs');
+
+    expect(seen).toHaveLength(5);
+    expect(seen.every((s) => s.auth === 'Bearer dm-token')).toBe(true);
+    expect(seen[0].url).toBe('http://127.0.0.1:8000/api/v1/market-data/providers');
+    expect(seen[1].url).toBe('http://127.0.0.1:8000/api/v1/market-data/coverage');
+    expect(seen[2].url).toBe(
+      'http://127.0.0.1:8000/api/v1/market-data/ingestion-logs?provider=mock&symbol=TCS&limit=25',
+    );
+    expect(seen[3].method).toBe('POST');
+    expect(JSON.parse(seen[3].body ?? '{}')).toMatchObject({
+      provider: 'historical_csv',
+      symbol: 'TCS',
+      prevent_duplicate_range: true,
+    });
+    expect(seen[4].url).toBe('http://127.0.0.1:8000/api/v1/instruments/inst-tcs/corporate-actions');
+    vi.unstubAllGlobals();
+  });
 });

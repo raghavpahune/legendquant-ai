@@ -76,7 +76,7 @@ export function DashboardPage({
 
       {!portfolio ? (
         <div className="card">
-          <p style={{ margin: 0, color: '#475569' }}>
+          <p className="muted" style={{ margin: 0 }}>
             No paper account loaded yet. Seed the synthetic demo account or create a user paper account in Portfolio.
           </p>
         </div>
@@ -124,7 +124,7 @@ export function DashboardPage({
         <div className="card">
           <h3 className="card-title">Recent Audit Log</h3>
           {audits.length === 0 ? (
-            <p style={{ color: '#475569', fontSize: 14, margin: 0 }}>No audit entries yet.</p>
+            <p className="muted" style={{ fontSize: 14, margin: 0 }}>No audit entries yet.</p>
           ) : (
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
               {audits.slice(-6).reverse().map((item) => (

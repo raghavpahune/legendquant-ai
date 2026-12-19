@@ -925,3 +925,118 @@ def test_stored_mapping_resolves_broker_token_automatically(tmp_path: Path) -> N
         assert stored[0].provider_token == "779521"
 
     engine.dispose()
+
+
+def test_data_coverage_provider_health_logs_and_duplicate_overlap_guard(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'coverage_p4e.db').as_posix()}"
+    settings = Settings(database_url=db_url, api_token="p4e-token")
+    engine = make_engine(db_url)
+    app = create_app(settings=settings, engine=engine)
+
+    mock_provider: MockMarketDataProvider = app.state.provider_registry.get("mock")
+    nse_bars = _build_nse_daily_bars(symbol="RELIANCE", exchange="NSE", source="mock", trading_days=8)
+    mock_provider.register_series(
+        symbol="RELIANCE",
+        exchange="NSE",
+        timeframe="1d",
+        bars=nse_bars,
+        corporate_actions=[
+            CorporateActionRecord(
+                symbol="RELIANCE",
+                exchange="NSE",
+                action_type="dividend",
+                ex_date=date(2024, 1, 5),
+                cash_amount=Decimal("10.00"),
+                source="mock",
+            )
+        ],
+    )
+    gappy_bars = _build_nse_daily_bars(symbol="WIPRO", exchange="NSE", source="mock", trading_days=6)
+    del gappy_bars[2]
+    mock_provider.register_series(symbol="WIPRO", exchange="NSE", timeframe="1d", bars=gappy_bars)
+
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer p4e-token"}
+    try:
+        # Ingest sample (synthetic), valid RELIANCE (real), partial WIPRO, and a failed outage run
+        assert client.post("/api/v1/market-data/ingest-sample", headers=headers).status_code == 200
+        assert (
+            client.post(
+                "/api/v1/market-data/ingest-historical",
+                json={"provider": "mock", "symbol": "RELIANCE", "exchange": "NSE"},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+
+        # Duplicate range guard must block accidental re-ingestion when enabled
+        dup_guard = client.post(
+            "/api/v1/market-data/ingest-historical",
+            json={
+                "provider": "mock",
+                "symbol": "RELIANCE",
+                "exchange": "NSE",
+                "prevent_duplicate_range": True,
+            },
+            headers=headers,
+        )
+        assert dup_guard.status_code == 400
+        assert "Duplicate ingestion prevented" in dup_guard.json()["detail"]
+
+        # Partial WIPRO with allow_missing_sessions=True
+        assert (
+            client.post(
+                "/api/v1/market-data/ingest-historical",
+                json={
+                    "provider": "mock",
+                    "symbol": "WIPRO",
+                    "exchange": "NSE",
+                    "allow_missing_sessions": True,
+                },
+                headers=headers,
+            ).status_code
+            == 200
+        )
+
+        # Failed outage attempt
+        mock_provider.healthy = False
+        assert (
+            client.post(
+                "/api/v1/market-data/ingest-historical",
+                json={"provider": "mock", "symbol": "INFY", "exchange": "NSE"},
+                headers=headers,
+            ).status_code
+            == 502
+        )
+        mock_provider.healthy = True
+
+        # Provider health includes last_success_at, last_error_at, last_error_message, counts
+        providers = {p["provider"]: p for p in client.get("/api/v1/market-data/providers", headers=headers).json()}
+        mock_status = providers["mock"]
+        assert mock_status["last_status"] == "failed"
+        assert mock_status["last_success_at"] is not None
+        assert mock_status["last_error_at"] is not None
+        assert "offline" in (mock_status["last_error_message"] or "").lower()
+        assert mock_status["recent_success_count"] == 2
+        assert mock_status["recent_failure_count"] == 2
+
+        # Coverage endpoint separates synthetic sample cleanly and reports exact gaps & corporate actions
+        cov = {(c["symbol"], c["timeframe"]): c for c in client.get("/api/v1/market-data/coverage", headers=headers).json()}
+        assert cov[("LQDEMO", "1d")]["is_sample"] is True
+        assert cov[("LQDEMO", "1d")]["provenance"] == "synthetic_sample"
+        assert cov[("LQDEMO", "1d")]["candle_count"] == 26
+
+        rel = cov[("RELIANCE", "1d")]
+        assert rel["is_sample"] is False
+        assert rel["provenance"] == "historical_import"
+        assert rel["candle_count"] == 8
+        assert rel["missing_sessions_count"] == 0
+        assert rel["corporate_actions_count"] == 1
+        assert rel["invalid_ohlcv_count"] == 0
+        assert "mock" in rel["sources"]
+
+        wipro = cov[("WIPRO", "1d")]
+        assert wipro["missing_sessions_count"] == 1
+        assert wipro["last_ingestion_status"] == "partial"
+    finally:
+        engine.dispose()

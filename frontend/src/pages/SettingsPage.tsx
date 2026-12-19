@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import type { ResolvedTheme, ThemePreference } from '../theme';
 import type { HealthDetailsResponse, HealthResponse } from '../types';
 
 interface SettingsPageProps {
@@ -6,6 +7,9 @@ interface SettingsPageProps {
   apiToken: string;
   health: HealthResponse | null;
   healthDetails: HealthDetailsResponse | null;
+  themePreference: ThemePreference;
+  resolvedTheme: ResolvedTheme;
+  onChangeThemePreference: (pref: ThemePreference) => void;
   onSaveConnection: (baseUrl: string, token: string) => Promise<void>;
 }
 
@@ -14,6 +18,9 @@ export function SettingsPage({
   apiToken,
   health,
   healthDetails,
+  themePreference,
+  resolvedTheme,
+  onChangeThemePreference,
   onSaveConnection,
 }: SettingsPageProps) {
   const [urlInput, setUrlInput] = useState(apiBaseUrl);
@@ -30,8 +37,34 @@ export function SettingsPage({
         <div>
           <h2 className="page-title">Settings & Security</h2>
           <p className="page-desc">
-            Configure local API connection and Bearer token (held strictly in memory, never written to localStorage).
+            Configure local API connection, fail-closed Bearer token (held strictly in memory), and workspace appearance.
           </p>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 className="card-title">Appearance & Theme Preference</h3>
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+          Theme preference persists in browser storage across refreshes; System follows your OS color scheme when no explicit mode is selected.
+        </p>
+        <div className="form-grid" style={{ alignItems: 'end' }}>
+          <div className="field">
+            <label htmlFor="theme-preference-select">Color Theme</label>
+            <select
+              id="theme-preference-select"
+              value={themePreference}
+              onChange={(e) => onChangeThemePreference(e.target.value as ThemePreference)}
+            >
+              <option value="system">System Default</option>
+              <option value="light">Light Mode</option>
+              <option value="dark">Dark Mode</option>
+            </select>
+          </div>
+          <div>
+            <span className="badge badge-muted">
+              Active Theme: {resolvedTheme === 'dark' ? 'Dark' : 'Light'}
+            </span>
+          </div>
         </div>
       </div>
 

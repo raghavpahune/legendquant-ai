@@ -127,7 +127,7 @@ export function BacktestingPage({
           <div className="card">
             <h3 className="card-title">Simulated Trades ({result.source_label})</h3>
             {result.trades.length === 0 ? (
-              <p style={{ margin: 0, color: '#475569' }}>No closed trades in this run (open qty: {result.open_quantity}).</p>
+              <p className="muted" style={{ margin: 0 }}>No closed trades in this run (open qty: {result.open_quantity}).</p>
             ) : (
               <div className="table-wrap">
                 <table>

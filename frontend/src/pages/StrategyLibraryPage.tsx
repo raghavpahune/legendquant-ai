@@ -35,7 +35,7 @@ export function StrategyLibraryPage({
       <div className="card">
         <h3 className="card-title">Registered Strategies ({strategies.length})</h3>
         {strategies.length === 0 ? (
-          <p style={{ margin: 0, color: '#475569' }}>
+          <p className="muted" style={{ margin: 0 }}>
             No strategy registered in the database yet. Seed <code>sample_sma_volume</code> above.
           </p>
         ) : (
@@ -68,7 +68,7 @@ export function StrategyLibraryPage({
 
       <div className="card">
         <h3 className="card-title">Named Investor Research Modules ({legends.length})</h3>
-        <p style={{ marginTop: 0, fontSize: 13, color: '#475569' }}>
+        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
           Only modules marked IMPLEMENTED run signal generation (paper-only; never live orders). NOT_IMPLEMENTED modules remain disabled placeholders.
         </p>
         <div className="table-wrap">

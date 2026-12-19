@@ -26,7 +26,7 @@ export function OrdersPage({ orders, instruments, busy, onExecuteOrder }: Orders
 
       <div className="card">
         {orders.length === 0 ? (
-          <p style={{ margin: 0, color: '#475569' }}>No paper orders submitted for this account yet.</p>
+          <p className="muted" style={{ margin: 0 }}>No paper orders submitted for this account yet.</p>
         ) : (
           <div className="table-wrap">
             <table>
@@ -73,7 +73,7 @@ export function OrdersPage({ orders, instruments, busy, onExecuteOrder }: Orders
                           Execute Fill
                         </button>
                       ) : (
-                        <span style={{ color: '#64748b' }}>—</span>
+                        <span className="muted-faint">—</span>
                       )}
                     </td>
                   </tr>

@@ -31,7 +31,7 @@ export function PositionsPage({
 
       <div className="card">
         {positions.length === 0 ? (
-          <p style={{ margin: 0, color: '#475569' }}>No positions recorded for this account yet.</p>
+          <p className="muted" style={{ margin: 0 }}>No positions recorded for this account yet.</p>
         ) : (
           <div className="table-wrap">
             <table>
@@ -78,7 +78,7 @@ export function PositionsPage({
                           Close Position
                         </button>
                       ) : (
-                        <span style={{ color: '#64748b' }}>Closed</span>
+                        <span className="muted-faint">Closed</span>
                       )}
                     </td>
                   </tr>

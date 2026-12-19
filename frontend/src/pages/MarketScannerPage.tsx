@@ -58,7 +58,7 @@ export function MarketScannerPage({
       <div className="card">
         <h3 className="card-title">Scanner Results ({scanResults.length})</h3>
         {scanResults.length === 0 ? (
-          <p style={{ margin: 0, color: '#475569' }}>
+          <p className="muted" style={{ margin: 0 }}>
             Click &quot;Ingest Sample CSV&quot; and &quot;Scan Instruments&quot; to inspect stored candles.
           </p>
         ) : (
