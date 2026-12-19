@@ -1,6 +1,6 @@
-# Quantitative Research Engine, Candle Resolution & Corporate Actions (Phase 4F–4G-1A)
+# Quantitative Research Engine, Candle Resolution & Corporate Actions (Phase 4F–4G-1B)
 
-This document specifies the deterministic candle source resolution, Decimal corporate-action adjustment engine, open-position continuity layer, causal research engine, multi-stock scanner, and walk-forward validation under `backend/app/market_data/corporate_actions.py`, `backend/app/services/market_data.py`, `backend/app/services/positions.py`, `backend/app/research/`, and `backend/app/api/routers/research.py`.
+This document specifies the deterministic candle source resolution, Decimal corporate-action adjustment engine, open-position continuity layer, O(N) causal indicator & research optimization layer, multi-stock scanner, and walk-forward validation under `backend/app/market_data/corporate_actions.py`, `backend/app/strategies/indicators.py`, `backend/app/strategies/framework.py`, `backend/app/services/market_data.py`, `backend/app/services/positions.py`, `backend/app/research/`, and `backend/app/api/routers/research.py`.
 
 ---
 
@@ -57,7 +57,19 @@ Every entry exposes `entry_conditions_summary`, `exit_conditions_summary`, `risk
 
 ---
 
-## 5. Safety Boundaries
+## 5. Causal O(N) Optimization Architecture (`Phase 4G-1B`)
+
+- **Causal Vector Indicator Series (`backend/app/strategies/indicators.py`):** All core technical indicators expose strictly causal `O(N)` series implementations alongside scalar helpers:
+  - Rolling SMA (`simple_moving_average_series`), monotonic-deque rolling highs/lows (`rolling_high_series`, `rolling_low_series`, `highest_high_prior_series`, `lowest_low_prior_series`), Wilder RSI (`rsi_wilder_series`), Average True Range (`atr_decimal_series`), exact integer-scaled zero-variance Bollinger Z-score (`bollinger_zscore_series`), prior-window Relative Volume (`relative_volume_series`), O(1)-lookup IBD-style weighted RS (`weighted_relative_strength_return`, `weighted_relative_strength_return_series`), average percentage range (`average_percentage_range_series`), and two-pointer O(N + M) Mansfield RS (`mansfield_relative_strength_series`).
+  - Bounded `@lru_cache(maxsize=16384)` ISO timestamp parsing (`_parse_utc_cached`) avoids unbounded cache growth and repeated datetime parsing.
+- **Zero-Copy Causal Prefix View & Precomputation (`backend/app/strategies/framework.py`, `engine.py`):**
+  - `_CausalBarPrefixView` wraps prevalidated `Sequence[Bar]` up to `eval_index` without list copying and raises `IndexError` if accessed beyond `eval_index`.
+  - Every implemented strategy provides `precompute_series(bars, benchmark_bars, precomputed_benchmark=...)`, sharing precomputed benchmark arrays across all universe symbols in `run_research_backtest()` and indexing aligned benchmark dates in `O(1)` via two-pointer cursors while still computing cross-sectional peer RS (`universe_rs_rank`) and PIT fundamentals dynamically at runtime.
+  - Walk-forward folds continue copying only `[0 .. train_end_d]` / `[0 .. test_end_d]` per fold to preserve mathematical data-leakage isolation while running ~4–18x faster depending on strategy complexity.
+
+---
+
+## 6. Safety Boundaries
 
 - `research_runs` and all research endpoints are strictly read-only/simulated with respect to paper accounts, orders, positions, and cash balances.
 - `live_order_routing_enabled()` remains permanently `False`; paper-only DB constraints (`is_paper = 1`) remain enforced.

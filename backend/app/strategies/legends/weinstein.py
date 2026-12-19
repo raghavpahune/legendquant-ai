@@ -6,10 +6,11 @@ the moving average, prior consolidation base bounds, breakout confirmation, volu
 expansion, and Mansfield Relative Strength vs benchmark (or peer RS percentile).
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
+from typing import Any
 
 from app.core.money import price, to_decimal
 from app.market_data.bars import Bar
@@ -22,8 +23,11 @@ from app.strategies.framework import (
 )
 from app.strategies.indicators import (
     highest_high_prior,
+    highest_high_prior_series,
     lowest_low_prior,
+    lowest_low_prior_series,
     mansfield_relative_strength,
+    mansfield_relative_strength_series,
     simple_moving_average,
     simple_moving_average_series,
 )
@@ -257,6 +261,79 @@ class WeinsteinStageAnalysisStrategy(BaseStrategy):
             )
         return causal_bars, causal_bench, issues
 
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar] = (),
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,  # noqa: ARG002
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        p = self._params
+        ma_p = p.resolved_ma_period
+        sl_p = p.resolved_slope_lookback
+        base_p = p.resolved_base_lookback
+        vol_p = p.resolved_volume_avg_period
+        rs_p = p.resolved_rs_period
+
+        n = len(bars)
+        closes = [b.close for b in bars]
+        ma_s = simple_moving_average_series(closes, ma_p)
+        base_high_s = highest_high_prior_series(bars, base_p)
+        base_low_s = lowest_low_prior_series(bars, base_p)
+        vol_sma_s = simple_moving_average_series([Decimal(b.volume) for b in bars], vol_p)
+        mrs_s = (
+            mansfield_relative_strength_series(bars, benchmark_bars, period=rs_p)
+            if benchmark_bars
+            else [(None, None)] * n
+        )
+
+        q4 = Decimal("0.0001")
+        q2 = Decimal("0.01")
+        zero = Decimal("0")
+        req = self.metadata.required_bars
+        out: list[dict[str, Decimal | int | str | None]] = [{} for _ in range(n)]
+        for i in range(req - 1, n):
+            ma_curr = ma_s[i]
+            ma_prev = ma_s[i - sl_p]
+            ma_older = ma_s[i - 2 * sl_p]
+            if ma_curr is None or ma_prev is None or ma_older is None:
+                continue
+            slope_pct = ((ma_curr - ma_prev) / ma_prev).quantize(q4)
+            stage = classify_weinstein_stage(
+                close_price=closes[i],
+                ma_current=ma_curr,
+                ma_prev=ma_prev,
+                ma_older=ma_older,
+                flat_slope_tolerance=p.flat_slope_tolerance,
+            )
+            bh = base_high_s[i]
+            bl = base_low_s[i]
+            br = (
+                ((bh - bl) / bl).quantize(q4)
+                if bh is not None and bl is not None and bl > zero
+                else None
+            )
+            avg_vol = vol_sma_s[i - 1] if i >= vol_p else None
+            mrs_pct, rs_ratio = mrs_s[i]
+            out[i] = {
+                "close": closes[i],
+                "ma_30w": price(ma_curr),
+                "ma_30w_prev": price(ma_prev),
+                "ma_30w_older": price(ma_older),
+                "ma_slope_pct": slope_pct,
+                "weinstein_stage": stage.value,
+                "base_high": price(bh) if bh is not None else None,
+                "base_low": price(bl) if bl is not None else None,
+                "base_range_pct": br,
+                "volume": bars[i].volume,
+                "avg_volume": avg_vol.quantize(q2) if avg_vol is not None else None,
+                "mansfield_rs": mrs_pct,
+                "rs_ratio": rs_ratio,
+                "universe_rs_rank": None,
+                "rs_mode": "mansfield_rs" if mrs_pct is not None else "unavailable",
+            }
+        return out
+
     def compute_indicators(
         self,
         bars: Sequence[Bar],
@@ -270,8 +347,7 @@ class WeinsteinStageAnalysisStrategy(BaseStrategy):
         vol_p = p.resolved_volume_avg_period
         rs_p = p.resolved_rs_period
 
-        closes = [b.close for b in bars]
-        ma_slice = closes[-(ma_p + 2 * sl_p) :]
+        ma_slice = [b.close for b in bars[-(ma_p + 2 * sl_p) :]]
         ma_series = simple_moving_average_series(ma_slice, ma_p)
         ma_curr = ma_series[-1]
         ma_prev = ma_series[-(sl_p + 1)]

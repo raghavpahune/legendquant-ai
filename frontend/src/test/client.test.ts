@@ -244,4 +244,33 @@ describe('LegendQuantClient', () => {
     expect(seen[2].url).toBe('http://127.0.0.1:8000/api/v1/positions/pos-1/corporate-actions');
     vi.unstubAllGlobals();
   });
+
+  it('calls Phase 4G-1B daily risk session and history endpoints with bearer auth', async () => {
+    const seen: Array<{ url: string; method: string; auth?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          auth: (init?.headers as Record<string, string>)?.Authorization,
+        });
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const client = new LegendQuantClient('http://127.0.0.1:8000', 'tok-4g1b');
+    await client.getDailyRiskSession('acct-1', true);
+    await client.listDailyRiskSessions('acct-1', 15);
+
+    expect(seen).toHaveLength(2);
+    expect(seen.every((s) => s.auth === 'Bearer tok-4g1b')).toBe(true);
+    expect(seen[0].url).toBe(
+      'http://127.0.0.1:8000/api/v1/risk/session/acct-1?initialize_if_missing=true',
+    );
+    expect(seen[1].url).toBe(
+      'http://127.0.0.1:8000/api/v1/risk/sessions/acct-1?limit=15',
+    );
+    vi.unstubAllGlobals();
+  });
 });

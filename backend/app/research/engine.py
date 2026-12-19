@@ -29,12 +29,16 @@ from app.strategies.framework import (
     FundamentalSnapshot,
     SignalAction,
     StrategyEvaluationInput,
+    _CausalBarPrefixView,
     _validate_bar_sequence,
 )
 from app.strategies.indicators import (
+    _parse_utc_cached,
     compute_rs_percentile,
     simple_moving_average,
+    simple_moving_average_series,
     weighted_relative_strength_return,
+    weighted_relative_strength_return_series,
 )
 
 
@@ -275,7 +279,43 @@ def _vol_cap(volume: int, participation: Decimal) -> int:
 
 
 def _bar_local_date(bar: Bar) -> date:
-    return parse_timestamp(bar.bar_time).astimezone(MARKET_TZ).date()
+    return _parse_utc_cached(bar.bar_time).astimezone(MARKET_TZ).date()
+
+
+def _precompute_causal_regime_series(bars: Sequence[Bar]) -> list[str]:
+    """Compute strictly causal O(N) market regime labels matching `_causal_regime` bar-for-bar."""
+    closes = [b.close for b in bars]
+    n = len(closes)
+    if n < 50:
+        return ["Warmup"] * n
+    sma50_s = simple_moving_average_series(closes, 50)
+    out = ["Warmup"] * n
+    zero = Decimal("0")
+    bear_thresh = Decimal("-0.02")
+    sqrt_252 = math.sqrt(252.0)
+    for i in range(49, n):
+        sma_50 = sma50_s[i]
+        assert sma_50 is not None
+        curr = closes[i]
+        prev_20 = closes[i - 20]
+        roc_20 = (curr - prev_20) / prev_20 if prev_20 > zero else zero
+        returns = [
+            float((closes[j] - closes[j - 1]) / closes[j - 1])
+            for j in range(i - 19, i + 1)
+            if closes[j - 1] > zero
+        ]
+        ann_vol = 0.0
+        if len(returns) >= 10:
+            mean_r = sum(returns) / len(returns)
+            var = sum((r - mean_r) ** 2 for r in returns) / len(returns)
+            ann_vol = math.sqrt(var) * sqrt_252
+        if curr < sma_50 and roc_20 < bear_thresh:
+            out[i] = "Bear / Downtrend"
+        elif curr >= sma_50 and roc_20 > zero:
+            out[i] = "Bull / High-Vol" if ann_vol > 0.22 else "Bull / Low-Vol"
+        else:
+            out[i] = "Sideways / Consolidating"
+    return out
 
 
 def _causal_regime(bench_closes: Sequence[Decimal]) -> str:
@@ -639,6 +679,37 @@ def run_research_backtest(
     timeframe = next(iter(clean_series.values()))[0].timeframe
     req_bars = meta.required_bars
 
+    # Precompute strictly causal benchmark, regime, peer-RS, and strategy indicator series in O(N)
+    if bench_list:
+        bench_closes = [b.close for b in bench_list]
+        bench_ctx: dict[str, Any] | None = {
+            "closes": bench_closes,
+            "wrs": weighted_relative_strength_return_series(bench_closes),
+            "sma_cache": {},
+        }
+        bench_regimes = _precompute_causal_regime_series(bench_list)
+        first_sym_dates: list[date] = []
+        proxy_regimes: list[str] = []
+    else:
+        bench_ctx = None
+        bench_regimes = []
+        first_sym = next(iter(clean_series))
+        first_sym_dates = dates_by_symbol[first_sym]
+        proxy_regimes = _precompute_causal_regime_series(clean_series[first_sym])
+
+    sym_wrs_series: dict[str, list[Decimal | None]] = (
+        {
+            sym: weighted_relative_strength_return_series([b.close for b in bars_list])
+            for sym, bars_list in clean_series.items()
+        }
+        if len(clean_series) >= 3
+        else {}
+    )
+    sym_precomputed: dict[str, list[dict[str, Decimal | int | str | None]]] = {
+        sym: strategy.precompute_series(bars_list, bench_list, precomputed_benchmark=bench_ctx)
+        for sym, bars_list in clean_series.items()
+    }
+
     for cur_date in active_dates:
         if daily_loss_day != cur_date:
             # Snapshot beginning-of-day mark-to-market equity
@@ -651,23 +722,12 @@ def run_research_backtest(
             daily_orders_sent = 0
             daily_loss_day = cur_date
 
-        # Causal benchmark prefix up to `cur_date`
         b_idx = bisect_right(bench_dates, cur_date) - 1 if bench_dates else -1
-        causal_bench = bench_list[: b_idx + 1] if b_idx >= 0 else []
-
-        # Determine market regime strictly causally from benchmark (or first symbol proxy)
-        if causal_bench:
-            regime_closes = [b.close for b in causal_bench[-60:]]
+        if bench_list:
+            cur_regime = bench_regimes[b_idx] if b_idx >= 0 else "Warmup"
         else:
-            # Equal-weight index proxy strictly from active history up to cur_date (zero look-ahead)
-            first_sym = next(iter(clean_series))
-            f_idx = bisect_right(dates_by_symbol[first_sym], cur_date) - 1
-            regime_closes = (
-                [b.close for b in clean_series[first_sym][max(0, f_idx - 59) : f_idx + 1]]
-                if f_idx >= 0
-                else []
-            )
-        cur_regime = _causal_regime(regime_closes)
+            f_idx = bisect_right(first_sym_dates, cur_date) - 1
+            cur_regime = proxy_regimes[f_idx] if f_idx >= 0 else "Warmup"
 
         exited_today: set[str] = set()
 
@@ -906,12 +966,10 @@ def run_research_backtest(
         peer_rs_map: dict[str, Decimal] = {}
         if len(clean_series) >= 3:
             raw_rs: dict[str, Decimal] = {}
-            for sym, bars_list in clean_series.items():
+            for sym in clean_series:
                 s_idx = sym_date_to_idx[sym].get(cur_date)
-                if s_idx is not None and s_idx + 1 >= 252:
-                    rs_v = weighted_relative_strength_return(
-                        [b.close for b in bars_list[s_idx + 1 - 252 : s_idx + 1]]
-                    )
+                if s_idx is not None:
+                    rs_v = sym_wrs_series[sym][s_idx]
                     if rs_v is not None:
                         raw_rs[sym] = rs_v
             if len(raw_rs) >= 2:
@@ -927,11 +985,19 @@ def run_research_backtest(
             bar = bars_list[idx]
             has_pos = sym in positions
             fund = fundamentals_by_symbol.get(sym) if fundamentals_by_symbol else None
-            causal_slice = bars_list[: idx + 1]
+            precomp_list = sym_precomputed.get(sym) or ()
+            precomp_dict = (
+                precomp_list[idx] if idx < len(precomp_list) and precomp_list[idx] else None
+            )
             eval_res = strategy.evaluate(
                 StrategyEvaluationInput(
-                    bars=causal_slice,
-                    benchmark_bars=causal_bench,
+                    bars=bars_list,
+                    eval_index=idx,
+                    benchmark_bars=(
+                        ()
+                        if precomp_dict is not None or b_idx < 0
+                        else _CausalBarPrefixView(bench_list, b_idx)
+                    ),
                     universe_rs_rank=peer_rs_map.get(sym),
                     fundamentals=fund,
                     has_open_position=has_pos,
@@ -939,6 +1005,7 @@ def run_research_backtest(
                     open_stop_price=positions[sym].stop_price if has_pos else None,
                     seen_signal_ids=frozenset(seen_signals),
                     prevalidated=True,
+                    precomputed_indicators=precomp_dict,
                 )
             )
             if has_pos and eval_res.exit_conditions_met:

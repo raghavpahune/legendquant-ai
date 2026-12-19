@@ -585,3 +585,95 @@ class ResearchRun(Base):
     trade_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     summary_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class DailyRiskSession(Base):
+    """Persisted Asia/Kolkata daily risk-session baseline and rolling daily exposure state."""
+
+    __tablename__ = "daily_risk_sessions"
+    __table_args__ = (
+        UniqueConstraint("account_id", "session_date", name="uq_drs_account_session_date"),
+        Index("ix_drs_account_date", "account_id", "session_date"),
+        CheckConstraint("is_trading_day IN (0, 1)", name="ck_drs_is_trading_day"),
+        CheckConstraint("session_start_equity > 0", name="ck_drs_start_equity_pos"),
+        CheckConstraint("session_start_cash >= 0", name="ck_drs_start_cash_nonneg"),
+        CheckConstraint("current_equity >= 0", name="ck_drs_cur_equity_nonneg"),
+        CheckConstraint("peak_equity_snapshot > 0", name="ck_drs_peak_pos"),
+        CheckConstraint("trading_costs >= 0", name="ck_drs_costs_nonneg"),
+        CheckConstraint("daily_loss >= 0", name="ck_drs_daily_loss_nonneg"),
+        CheckConstraint("daily_loss_limit > 0", name="ck_drs_loss_limit_pos"),
+        CheckConstraint("daily_drawdown_pct >= 0", name="ck_drs_daily_dd_nonneg"),
+        CheckConstraint("cumulative_drawdown_pct >= 0", name="ck_drs_cum_dd_nonneg"),
+        CheckConstraint(
+            "risk_status IN ('within_limits', 'daily_loss_breached', 'max_drawdown_breached', 'kill_switch_engaged')",
+            name="ck_drs_risk_status",
+        ),
+        CheckConstraint("orders_count >= 0", name="ck_drs_orders_nonneg"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), nullable=False, index=True)
+    session_date: Mapped[date] = mapped_column(Date, nullable=False)
+    session_timezone: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="Asia/Kolkata", server_default="Asia/Kolkata"
+    )
+    is_trading_day: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    session_start_equity: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    session_start_cash: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    current_equity: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    peak_equity_snapshot: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    realized_pnl: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    unrealized_pnl: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    trading_costs: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    daily_net_pnl: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    daily_loss: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    daily_loss_limit: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    daily_drawdown_pct: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    cumulative_drawdown_pct: Mapped[Decimal] = mapped_column(
+        MONEY_NUMERIC, nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    risk_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="within_limits", server_default="within_limits"
+    )
+    orders_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    initialized_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+    last_calculated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class DailyRiskPositionBaseline(Base):
+    """Per-position opening mark-to-market snapshot carried into an Asia/Kolkata risk session."""
+
+    __tablename__ = "daily_risk_position_baselines"
+    __table_args__ = (
+        UniqueConstraint("session_id", "position_id", name="uq_drpb_session_position"),
+        CheckConstraint("start_quantity > 0", name="ck_drpb_qty_pos"),
+        CheckConstraint("start_mark_price > 0", name="ck_drpb_mark_pos"),
+        CheckConstraint("start_market_value >= 0", name="ck_drpb_mv_nonneg"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("daily_risk_sessions.id"), nullable=False, index=True
+    )
+    position_id: Mapped[str] = mapped_column(
+        ForeignKey("positions.id"), nullable=False, index=True
+    )
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False)
+    start_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_mark_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    start_market_value: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)

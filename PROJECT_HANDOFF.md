@@ -72,13 +72,13 @@ flowchart TB
   - `scanner.py`: Computes `Decimal` indicators on resolved (and optionally CA-adjusted) series, evaluates transparent `0–100` composite scoring with itemized `ScoreComponent` reasons, enforces synthetic/real separation (`provenance_mode="real_only"` default), and leaves missing `market_cap` unfabricated.
   - `engine.py`: Runs strictly causal multi-stock simulations (`t` close signal -> `t+1` open execution bounded by `floor(volume * volume_participation)`), Step 0 open-position & pending-entry continuity across corporate-action ex-dates in `unadjusted` mode, conservative stop-before-target intrabar conflict resolution, same-bar re-entry blocking, regime breakdown, and embargoed chronological walk-forward validation.
 - **Paper-Trading Execution Flow:**
-  1. Select paper account (`Account`, `is_paper = 1`).
+  1. Select paper account (`Account`, `is_paper = 1`) with an active persisted Asia/Kolkata `DailyRiskSession`.
   2. Ingest/resolve market data (`Candle` via `resolve_candles_as_bars`).
   3. Generate signals via implemented strategy (`Signal`, deduplicated on `(strategy_id, instrument_id, timeframe, bar_time)`).
-  4. Evaluate entry through `approve_long_entry()` -> `RiskDecision` (high-water-mark drawdown, session loss, buying power, max positions, kill switch).
-  5. Submit buy `Order` (DB check constraint requires non-null `risk_decision_id` on buys) with `idempotency_key`.
-  6. Execute `Order` -> `Execution` + cash debit + open `Position` (preserving `original_*` entry/stop/target snapshots) -> update `peak_equity`.
-  7. Reconcile corporate actions across ex-dates (`apply_corporate_actions_to_position` -> `PositionCorporateAction` + `AuditLog`) and close/reduce via `close_open_position` -> `JournalEntry`.
+  4. Evaluate entry through `evaluate_entry_risk_for_account()` -> `approve_long_entry()` backed by persisted `DailyRiskSession` (`session_start_equity`, daily realized/unrealized P&L, `trading_costs`, persistent HWM `peak_equity`, `orders_count`) -> `RiskDecision`.
+  5. Submit buy `Order` (DB check constraint requires non-null `risk_decision_id` on buys and `within_limits` risk session status) with `idempotency_key`.
+  6. Execute `Order` -> snapshot pre-execution `DailyRiskSession` if crossing IST midnight -> `Execution` + cash debit + open `Position` -> update `peak_equity` & recalculate `DailyRiskSession`.
+  7. Reconcile corporate actions across ex-dates (`apply_corporate_actions_to_position` -> `PositionCorporateAction` + `AuditLog`) and close/reduce via `close_open_position` -> `JournalEntry` + recalculate `DailyRiskSession`.
 - **Light/Dark Theme (`frontend/src/theme.ts`, `frontend/src/styles.css`):** Single unified CSS custom-property system under `:root` / `:root[data-theme='light']` and `:root[data-theme='dark']` (`--bg-canvas`, `--bg-surface`, `--profit`, `--loss`, `--chart-*`, etc.). `THEME_STORAGE_KEY` (`"legendquant.theme"`) persists user choice (`"system" | "light" | "dark"`) in `localStorage` and falls back to `window.matchMedia('(prefers-color-scheme: dark)')`. Components must never introduce hardcoded hex colors or parallel theme systems.
 
 ---
@@ -92,20 +92,20 @@ flowchart TB
 | `backend/app/core/logging.py` | `SecretFilter`, `RedactingFormatter`, `redact_text()`, multi-secret sequential redaction | Check traceback & multi-secret test coverage |
 | `backend/app/core/money.py` | `to_decimal()`, `price()` (`4dp`), `money()` (`2dp`), `fee_cash()`, `floor_units()` rejecting floats/`NaN`/`Infinity` | Preserves financial precision across all modules |
 | `backend/app/database/` | `base.py` (`DeclarativeBase`), `session.py` (`make_engine`, `session_scope`, SQLite `BEGIN` & FK pragma) | Maintain transaction atomicity on SQLite & Postgres |
-| `backend/app/models/tables.py` | All 17 SQLAlchemy ORM models, `UTCDateTime`, `Numeric` scales, check constraints, unique keys, indexes | Requires additive Alembic migration for changes |
-| `backend/alembic/versions/` | Migrations `0001_initial_schema` through `0005_phase4g1a_corporate_actions` (`render_as_batch=True` for SQLite) | Keep reversible `upgrade`/`downgrade`; never delete data |
+| `backend/app/models/tables.py` | All 19 SQLAlchemy ORM models, `UTCDateTime`, `Numeric` scales, check constraints, unique keys, indexes | Requires additive Alembic migration for changes |
+| `backend/alembic/versions/` | Migrations `0001_initial_schema` through `0006_phase4g1b_daily_risk_sessions` (`render_as_batch=True` for SQLite) | Keep reversible `upgrade`/`downgrade`; never delete data |
 | `backend/app/market_data/` | `bars.py` (`Bar`), `quality.py`, `calendar.py`, `sample.py` (frozen `LQDEMO` fixture), `providers.py` (CSV/Kite/Upstox/Angel/Mock adapters), `corporate_actions.py` | Maintain raw OHLCV immutability & causal `as_of_date` |
-| `backend/app/strategies/` | `framework.py` (`BaseStrategy`, causal slice `bars[:eval_index+1]`), `indicators.py` (`Decimal` TA + Mansfield RS), `registry.py`, `sample_sma.py`, `legends/` (`minervini`, `oneil`, `weinstein` + 16 placeholders) | Prevent look-ahead bias; do not falsely mark placeholders implemented |
-| `backend/app/risk/engine.py` | `RiskLimits`, `RiskState`, `make_signal_id()`, `make_order_id()`, `approve_long_entry()` (HWM drawdown, `Asia/Kolkata` daily loss, parameter validation, dedup) | Notice `RiskState` daily baseline is currently in-memory only |
+| `backend/app/strategies/` | `framework.py` (`BaseStrategy`, `_CausalBarPrefixView`), `indicators.py` (`Decimal` TA + O(N) causal series + Mansfield RS), `registry.py`, `sample_sma.py`, `legends/` (`minervini`, `oneil`, `weinstein` + 16 placeholders) | Prevent look-ahead bias; keep scalar & series helpers consistent |
+| `backend/app/risk/engine.py` | `RiskLimits`, `RiskState`, `make_signal_id()`, `make_order_id()`, `approve_long_entry()` (HWM drawdown, `Asia/Kolkata` daily loss, parameter validation, dedup) | Paired with persisted `services/daily_risk.py` for DB accounts |
 | `backend/app/execution/` | `live_disabled.py` (`live_order_routing_enabled() == False`), `costs.py` (`DEMO_V1`), `paper/simulator.py` (deterministic single-series paper loop) | Never enable live routing; keep stop-before-target assumption |
-| `backend/app/research/` | `scanner.py` (`scan_market_universe`), `engine.py` (`run_research_backtest`, `run_walk_forward_validation`, `compare_strategies`), `strategies.py` (7-category research library) | Keep `RESEARCH_STRATEGY_BUILDERS` causal & Decimal-based |
-| `backend/app/services/` | Domain service modules: `accounts`, `audit`, `exceptions`, `executions`, `instruments`, `journal`, `market_data`, `orders`, `paper_execution`, `paper_workflow`, `portfolio`, `positions`, `research`, `risk_decisions`, `signals`, `strategies` | Business logic lives here, not in routers |
+| `backend/app/research/` | `scanner.py` (`scan_market_universe`), `engine.py` (O(N) causal precompute backtest, walk-forward, comparison), `strategies.py` (7-category research library) | Keep `RESEARCH_STRATEGY_BUILDERS` causal & Decimal-based |
+| `backend/app/services/` | Domain service modules: `accounts`, `audit`, `daily_risk`, `exceptions`, `executions`, `instruments`, `journal`, `market_data`, `orders`, `paper_execution`, `paper_workflow`, `portfolio`, `positions`, `research`, `risk_decisions`, `signals`, `strategies` | Business logic lives here, not in routers |
 | `backend/app/api/` | `deps.py`, `security.py`, `schemas.py` (`StrictModel` request/response contracts), and 13 route modules under `routers/` | Keep response shapes typed & sanitized |
-| `backend/tests/` | 20 pytest files (`136` tests total as verified on `pytest --collect-only`) | Add deterministic, offline unit/integration/migration tests |
+| `backend/tests/` | 22 pytest files (`149` tests passing cleanly) | Add deterministic, offline unit/integration/migration tests |
 | `frontend/src/` | `App.tsx`, `api/client.ts`, `types.ts`, `theme.ts`, `styles.css`, `components/`, 13 pages in `pages/`, Vitest tests in `test/` | Preserve CSS theme vars & React memory-only token |
 | `frontend/e2e/test_browser_workflow.py` | Standalone Playwright E2E runner booting Uvicorn + Vite + Chrome/Edge across full workflows | Re-run when changing auth, theme, or key UI flows |
 | `data/sample/` | Frozen `lqdemo_daily.csv` synthetic sample (`LQDEMO@SAMPLE`) and `README.md` | **Do not modify frozen CSV hash** |
-| `docs/` | Domain specs: `DATABASE_SCHEMA.md`, `DATABASE_MIGRATIONS.md`, `PERSISTENCE_ARCHITECTURE.md`, `MARKET_DATA_PROVIDERS.md`, `RESEARCH_ENGINE.md`, `STRATEGY_FRAMEWORK.md`, and 3 strategy specs in `docs/strategies/` | Update docs whenever architecture or behavior changes |
+| `docs/` | Domain specs: `DATABASE_SCHEMA.md`, `DATABASE_MIGRATIONS.md`, `PERSISTENCE_ARCHITECTURE.md`, `MARKET_DATA_PROVIDERS.md`, `RESEARCH_ENGINE.md`, `RISK_MANAGEMENT.md`, `STRATEGY_FRAMEWORK.md`, `TEST_RESULTS.md`, `PHASE_4G_1B_REPORT.md`, and 3 strategy specs in `docs/strategies/` | Update docs whenever architecture or behavior changes |
 
 ---
 
@@ -126,8 +126,8 @@ flowchart TB
 | Remaining 16 Legend Strategies | `ryan`, `seykota`, `simons`, `tudor_jones`, `druckenmiller`, `dalio`, `buffett`, `munger`, `lynch`, `graham`, `greenblatt`, `bogle`, `pabrai`, `jhunjhunwala`, `kedia`, `veliyath` | **NOT IMPLEMENTED** | `backend/app/strategies/legends/__init__.py` | Explicit `NOT_IMPLEMENTED` registry entries raising `NotImplementedError` |
 | Strategy Registry Architecture | Dual lookup: paper registry (`4` codes) vs research registry (`7` codes) | **PARTIALLY IMPLEMENTED** | `backend/app/strategies/registry.py`, `backend/app/research/strategies.py` | Split across two registries (`quant_*` exist only in `research/strategies.py`); consolidation queued for Phase 4G-3 |
 | Multi-Stock Quantitative Scanner | Technical filters, `0–100` score reasons, CA adjustment mode, non-fabricated `market_cap` | **PARTIALLY IMPLEMENTED** | `backend/app/research/scanner.py`, `frontend/src/pages/MarketScannerPage.tsx` | No CSV export endpoint/download in UI yet; depends on user-ingested NSE/BSE universe data |
-| Causal Backtester, Walk-Forward & Comparison | Multi-stock backtest, embargoed walk-forward, CA adjustments, regime breakdown, `research_runs` persistence | **PARTIALLY IMPLEMENTED** | `backend/app/research/engine.py`, `backend/app/services/research.py` | Per-bar causal recomputation is O(N^2) on long histories (Phase 4G-1B optimization); no historical delisted constituent universe yet (survivorship risk) |
-| Risk Engine & Paper Persistence | HWM drawdown, `Asia/Kolkata` daily loss, dedup IDs, buy/sell DB ledger | **PARTIALLY IMPLEMENTED** | `backend/app/risk/engine.py`, `backend/app/services/paper_execution.py` | Simulator tracks `session_date`/`daily_start_equity` in memory, whereas persisted DB `Account` lacks daily baseline columns (Phase 4G-1B/4G-3) |
+| Causal Backtester, Walk-Forward & Comparison | Multi-stock backtest, O(N) causal indicator precompute, embargoed walk-forward, CA adjustments, regime breakdown, `research_runs` persistence | **PARTIALLY IMPLEMENTED** | `backend/app/research/engine.py`, `backend/app/services/research.py` | Phase 4G-1B removed O(N^2) indicator/slicing bottlenecks; historical delisted constituent universe still missing (survivorship risk, Phase 4G-3) |
+| Risk Engine & Daily Baseline Persistence | HWM drawdown, persisted `Asia/Kolkata` `DailyRiskSession` & `DailyRiskPositionBaseline`, dedup IDs, buy/sell DB ledger, fail-closed checks | **IMPLEMENTED** | `backend/app/risk/engine.py`, `backend/app/services/daily_risk.py`, `backend/app/services/paper_execution.py` | Single-account daily limits & drawdown persisted across restarts; portfolio sector/correlated concentration rules deferred to Phase 4G-3 |
 | React UI Dashboard (13 Views + Theme) | Auth gate, Light/Dark theme persistence, all 13 operational & research pages | **IMPLEMENTED** | `frontend/src/` | Local/dev workstation UI; no multi-user auth/RBAC |
 | Point-in-Time Fundamentals Pipeline | Automated historical quarterly EPS/sales/institutional ownership ingestion & DB storage | **NOT IMPLEMENTED** | `FundamentalSnapshot` dataclass (`framework.py`) | Fundamentals must currently be passed inline via API payload/test fixtures; planned Phase 4G-4 |
 | Historical Survivorship-Free Universe | Delisting events, index historical membership snapshots | **NOT IMPLEMENTED** | — | Scanning/backtesting only covers currently loaded instruments; planned Phase 4G-3 |
@@ -158,7 +158,7 @@ Two registries currently exist:
   - Strictly causal bar loop: signals on bar `t` close queue next-open fills (`t+1`), bounded symmetrically by `volume_participation`, transaction `fee_bps`, and `slippage_bps`. Benchmark series slices strictly `<= cur_date`.
   - Corporate-action adjustment cutoff uses `causal_cutoff = end_date or active_dates[-1]`, preventing future post-split adjustments from leaking into historical walk-forward train slices (`ex_date > train_end_d` excluded during train optimization).
   - Analytics suppress `cagr_pct` when `< 90` calendar days and suppress `sharpe_ratio` / `sortino_ratio` when `< 30` observations; `sample_sufficiency` marks `< 60` bars (`INSUFFICIENT_HISTORY`) or `< 10` closed trades (`INSUFFICIENT_TRADES`).
-  - **Known Limitations:** (1) Per-bar `bars_list[:idx + 1]` slicing causes quadratic indicator overhead on multi-year multi-stock universes; (2) survivorship bias remains until delisted stocks and historical constituent dates are added in Phase 4G-3; (3) O'Neil fundamental backtests depend on caller-supplied `fundamentals_by_symbol` until Phase 4G-4 adds persistent PIT fundamentals.
+  - **Known Limitations:** (1) Survivorship bias remains until delisted stocks and historical constituent dates are added in Phase 4G-3; (2) O'Neil fundamental backtests depend on caller-supplied `fundamentals_by_symbol` until Phase 4G-4 adds persistent PIT fundamentals; (3) Phase 4G-1B O(N) `precompute_series()` reduces multi-symbol latency by `67–94%` at a modest bounded per-run memory trade-off (`~5.1 MB` vs `2.0 MB` on 5x750).
 
 ---
 
@@ -170,13 +170,14 @@ Two registries currently exist:
   2. `0002_phase2_financial_types_and_constraints` — Non-destructive conversion to `Numeric` decimals, `UTCDateTime`, paper-only check constraints, `peak_equity`, `orders.stop_price` + idempotency key, partial open-position index, `account_id`-scoped journal uniqueness.
   3. `0003_phase4d_market_data_providers` — Adds `instrument_symbol_mappings`, `corporate_actions`, `market_data_ingestion_logs`, and `instruments.sector`/`isin`/`lot_size`.
   4. `0004_phase4f_research_engine` — Adds `instruments.market_cap` and `research_runs`.
-  5. `0005_phase4g1a_corporate_actions` *(current `head`)* — Adds `positions.original_quantity`, `original_average_price`, `original_stop_price`, `original_target_price`, `fractional_entitlement` (`Numeric(18, 6)`), and `position_corporate_actions` table (`uq_pos_corp_action_once`).
+  5. `0005_phase4g1a_corporate_actions` — Adds `positions.original_*`, `fractional_entitlement`, and `position_corporate_actions`.
+  6. `0006_phase4g1b_daily_risk_sessions` *(current `head`)* — Adds `daily_risk_sessions` (`uq_drs_account_session_date`) and `daily_risk_position_baselines` (`uq_drpb_session_position`).
 
-### Complete 17-Table Inventory (`backend/app/models/tables.py`)
+### Complete 19-Table Inventory (`backend/app/models/tables.py`)
 
 - **Reference & Market Data:** `instruments` (`(symbol, exchange)` unique, provenance & `is_sample` check), `instrument_symbol_mappings` (`(instrument_id, provider)` unique), `corporate_actions` (`(instrument_id, action_type, ex_date, source)` unique), `market_data_ingestion_logs`, `candles` (`(instrument_id, timeframe, bar_time, source)` unique, immutable raw OHLCV).
 - **Strategies & Research:** `strategy_definitions` (`code` unique), `research_runs` (`run_type IN ('scanner', 'backtest', 'walk_forward', 'comparison')`).
-- **Paper Accounts, Risk & Orders:** `accounts` (`ck_accounts_paper_only`: `is_paper = 1`, `account_type IN ('synthetic_demo', 'user_paper')`, `peak_equity >= initial_cash`), `risk_limits` (1:1 per account, `updated_at`), `signals` (`(strategy_id, instrument_id, timeframe, bar_time)` unique), `risk_decisions`, `orders` (`uq_order_account_idempotency`, `ck_orders_buy_requires_risk_decision`), `executions`.
+- **Paper Accounts, Risk & Orders:** `accounts` (`ck_accounts_paper_only`: `is_paper = 1`, `account_type IN ('synthetic_demo', 'user_paper')`, `peak_equity >= initial_cash`), `risk_limits` (1:1 per account, `updated_at`), `daily_risk_sessions` (`(account_id, session_date)` unique IST baseline), `daily_risk_position_baselines` (`(session_id, position_id)` unique carried-position opening MTM), `signals` (`(strategy_id, instrument_id, timeframe, bar_time)` unique), `risk_decisions`, `orders` (`uq_order_account_idempotency`, `ck_orders_buy_requires_risk_decision`), `executions`.
 - **Positions, Continuity & Ledger:** `positions` (partial unique open-position index `uq_positions_open_account_instrument_strategy`, state consistency checks, original + fractional entitlement fields), `position_corporate_actions` (`uq_pos_corp_action_once` idempotency), `journal_entries` (`(account_id, strategy_code, symbol, signal_time, exit_time)` unique), `audit_logs` (preserved across demo resets).
 
 ### Local Database Safety & Migration Precautions
@@ -224,7 +225,9 @@ Interactive Swagger (`/docs`), ReDoc (`/redoc`), and OpenAPI schema (`/openapi.j
 | `GET` | `/api/v1/risk/limits/{account_id}` | Bearer | Read account risk limits | `RiskLimitResponse` |
 | `PUT` | `/api/v1/risk/limits/{account_id}` | Bearer | Update account risk limits & kill switch | `RiskLimitsUpdateRequest` / `RiskLimitResponse` |
 | `GET` | `/api/v1/risk/decisions` | Bearer | List persisted `RiskDecision` audit log | `list[RiskDecisionResponse]` |
-| `POST` | `/api/v1/risk/evaluate` | Bearer | Evaluate candidate long entry via central Risk Engine | `RiskEvaluateRequest` / `RiskEvaluationResponse` |
+| `POST` | `/api/v1/risk/evaluate` | Bearer | Evaluate candidate long entry via central Risk Engine & persisted IST baseline | `RiskEvaluateRequest` / `RiskEvaluationResponse` |
+| `GET` | `/api/v1/risk/session/{account_id}` | Bearer | Get recalculated current `Asia/Kolkata` daily risk session baseline | `DailyRiskSessionResponse` |
+| `GET` | `/api/v1/risk/sessions/{account_id}` | Bearer | List historical daily risk sessions for an account | `list[DailyRiskSessionResponse]` |
 | `GET` | `/api/v1/orders` | Bearer | List paper orders | `list[OrderResponse]` |
 | `POST` | `/api/v1/orders` | Bearer | Submit paper buy/sell order | `OrderCreateRequest` / `OrderResponse` |
 | `POST` | `/api/v1/orders/{order_id}/execute` | Bearer | Simulate execution fill, update position, equity & journal | `OrderExecuteRequest` / `OrderWithExecutionsResponse` |
@@ -301,18 +304,16 @@ npm.cmd run dev
 
 ## I. Testing & Quality Assurance
 
-Every check below was executed cleanly at commit `3048137`:
+Every check below was verified after **Phase 4G-1B** (details in [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md)):
 
-| Suite / Check | Exact Command (from Repo Root unless noted) | Verified Result (`3048137`) |
+| Suite / Check | Exact Command (from Repo Root unless noted) | Verified Result (`Phase 4G-1B`) |
 | :--- | :--- | :--- |
-| Full Backend Regression | `.\.venv\Scripts\pytest.exe -v` | **136 passed, 0 failed, 0 skipped** (`28.11s`) |
+| Full Backend Regression | `.\.venv\Scripts\pytest.exe -v` | **149 passed, 0 failed, 0 skipped** (`34.61s`) |
 | TypeScript Check | `Set-Location frontend ; npx.cmd tsc --noEmit` | **Exit 0** (0 errors) |
-| Frontend Unit & UI Tests | `Set-Location frontend ; npm.cmd test -- --run` | **13 passed, 0 failed** (`client.test.ts`: 6, `App.test.tsx`: 7) |
-| Frontend Production Build | `Set-Location frontend ; npm.cmd run build` | **Exit 0** (`dist/assets/index-YlLpH28W.js` in `1.83s`) |
-| Real Browser E2E Workflow | `python frontend/e2e/test_browser_workflow.py` | **PASSED** (13 views, Light/Dark persistence, auth gate, Data Manager, Scanner, Quant Research, paper cycle) |
-
-**Per-File Backend Test Distribution (136 tests verified via `--collect-only`):**
-`test_market_data_quality.py` (18), `test_market_data_providers.py` (12), `test_money.py` (12), `test_paper_simulator.py` (11), `test_corporate_actions_and_resolution.py` (10), `test_minervini_strategy.py` (10), `test_risk_engine.py` (9), `test_research_engine.py` (7), `test_api_security.py` (7), `test_database_models.py` (6), `test_persistence_services.py` (6), `test_strategy_framework.py` (5), `test_logging_security.py` (4), `test_oneil_strategy.py` (4), `test_weinstein_strategy.py` (4), `test_sample_data.py` (4), `test_alembic_migrations.py` (2), `test_indicators.py` (2), `test_sample_strategy.py` (2), `test_api_workflow.py` (1).
+| Frontend Unit & UI Tests | `Set-Location frontend ; npm.cmd test -- --run` | **15 passed, 0 failed** (`client.test.ts`: 7, `App.test.tsx`: 8) |
+| Frontend Production Build | `Set-Location frontend ; npm.cmd run build` | **Exit 0** (`dist/assets/index-Bbhi-ju5.js` in `1.74s`) |
+| Real Browser E2E Workflow | `python frontend/e2e/test_browser_workflow.py` | **PASSED** (13 views, Daily Risk Baseline/History, Light/Dark persistence, auth gate, Scanner, Research, paper cycle) |
+| Reproducible Benchmark | `.\.venv\Scripts\python.exe scripts/benchmark_research.py` | **-66.6% to -94.4%** latency improvement (`10x750`: `10.15s -> 1.04s`) with exact financial equivalence |
 
 **Known Unverified Areas (`NEEDS VERIFICATION`):**
 - Live HTTP calls against Zerodha Kite Connect, Upstox v3, and Angel One SmartAPI servers remain unverified without active vendor credentials; automated suite exercises HTTP adapters against deterministic mocks.
@@ -324,8 +325,7 @@ Every check below was executed cleanly at commit `3048137`:
 
 - **GitHub Repository:** `https://github.com/raghavpahune/legendquant-ai`
 - **Default Branch:** `master`
-- **Latest Verified Milestone Commit:** `3048137` (`30481377c1ff3a64c819d17dfa25e0c82dcb5fa1`) — `feat(phase4g-1a): add deterministic candle resolution and corporate action engine`
-- **Latest Checkpoint Tag:** `phase4g1a-corporate-actions`
+- **Latest Checkpoint Tag:** `phase4g1b-risk-performance` (following `phase4g1a-corporate-actions`)
 
 | Milestone Tag | Commit SHA | Summary |
 | :--- | :--- | :--- |
@@ -337,12 +337,13 @@ Every check below was executed cleanly at commit `3048137`:
 | `phase4e-data-manager` | `ebdcc95` | Light/Dark theme system, Historical Data Manager, Provider Health & Data Coverage |
 | `phase4f-research-engine` | `2abae18` | Multi-Stock Scanner, 7-category Research Engine, Walk-Forward & Alembic `0004` |
 | `phase4g1a-corporate-actions` | `3048137` | Canonical candle source resolution, Decimal CA engine, position continuity & Alembic `0005` |
+| `phase4g1b-risk-performance` | *Current HEAD* | Persisted `Asia/Kolkata` daily risk sessions (`0006`) + O(N) causal indicator & backtest optimization |
 
 ### Contributor Git Workflow
 ```powershell
 git checkout master
 git pull origin master
-git checkout -b feat/phase4g-1b-risk-persistence
+git checkout -b feat/phase4g-2-calendar-backfill
 # Run full tests before committing; never force-push or rewrite master history
 ```
 
@@ -350,29 +351,27 @@ git checkout -b feat/phase4g-1b-risk-persistence
 
 ## K. Current Project Status
 
-- **Verified Baseline Status (Ground Truth at Commit `3048137`):**
-  - **Phase 4F (`2abae18`, `phase4f-research-engine`)** is complete.
-  - **Phase 4G-1A (`3048137`, `phase4g1a-corporate-actions`)** IS **IMPLEMENTED, TESTED, COMMITTED, TAGGED, AND PUSHED ON `master`** — evidenced by Alembic `0005_phase4g1a_corporate_actions`, `backend/app/market_data/corporate_actions.py`, `resolve_candles_as_bars` in `backend/app/services/market_data.py`, `apply_corporate_actions_to_position` in `backend/app/services/positions.py`, and 10 passing tests in `backend/tests/test_corporate_actions_and_resolution.py`.
-  - All prior audit items handled in Phase 4G-1A (multi-source overlapping candle determinism, synthetic/real runtime quarantine, `split`/`bonus`/`dividend` adjustment math, and DB/backtest open-position continuity) are **resolved**, EXCEPT non-ratio corporate actions (`rights`, `merger`, `other`), which remain manual-review disclosures.
+- **Verified Baseline Status:**
+  - **Phase 4G-1A (`3048137`, `phase4g1a-corporate-actions`)** and **Phase 4G-1B (`phase4g1b-risk-performance`)** ARE **IMPLEMENTED, TESTED, AND VERIFIED** — evidenced by `0006_phase4g1b_daily_risk_sessions`, `backend/app/services/daily_risk.py`, `indicators.py` O(N) series + `precompute_series()`, `149` passing backend tests, `15` passing frontend tests, Vite production build, and Chrome E2E verification.
+  - Resolved in Phase 4G-1B: (1) persisted `Asia/Kolkata` daily risk baselines (`DailyRiskSession`, `DailyRiskPositionBaseline`) across restarts and midnight transitions without P&L/fee double-counting; (2) O(N^2) slicing/recomputation bottlenecks in indicators & `research/engine.py`, plus the standalone `app.research` circular import.
 
-- **Remaining Open Phase 4G Audit Gaps (Still Unresolved / Deferred):**
-  1. **No Persisted Beginning-of-Day Risk Baseline (`Account`):** `RiskState` resets daily loss correctly in simulations, but persisted interactive paper accounts rely on in-memory parameters rather than storing `session_date` / `daily_start_equity` in DB.
-  2. **Backtest / Indicator O(N^2) Overhead:** `engine.py` recomputes indicators from sliced prefixes (`bars_list[:idx + 1]`) each bar; optimization must wait while keeping strict causal invariance.
-  3. **Limited Holiday Calendar (`calendar.py`):** Only a curated static set of 2024–2026 holidays is embedded.
-  4. **Survivorship Bias & Delisting Absence:** No point-in-time index constituent history or delisted-equity records exist yet.
-  5. **Point-in-Time Fundamental Ingestion Missing:** `oneil` requires inline `FundamentalSnapshot`; no automated audited earnings/sales/institutional DB loader exists.
-  6. **16 Unimplemented Strategy Modules & Dual Registry:** 16 legend modules stay `NOT_IMPLEMENTED`; trading and research registries (`registry.py` vs `research/strategies.py`) remain separate.
-  7. **Live Broker Feed Verification:** Kite, Upstox, and Angel One adapters lack real credential integration testing.
+- **Remaining Open Phase 4G Audit Gaps (Still Unresolved / Deferred to Phase 4G-2+):**
+  1. **Limited Holiday Calendar (`calendar.py`):** Only a curated static set of 2024–2026 holidays is embedded.
+  2. **Survivorship Bias & Delisting Absence:** No point-in-time index constituent history or delisted-equity records exist yet.
+  3. **Point-in-Time Fundamental Ingestion Missing:** `oneil` requires inline `FundamentalSnapshot`; no automated audited earnings/sales/institutional DB loader exists.
+  4. **16 Unimplemented Strategy Modules & Dual Registry:** 16 legend modules stay `NOT_IMPLEMENTED`; trading and research registries (`registry.py` vs `research/strategies.py`) remain separate.
+  5. **Portfolio Sector & Concentration Risk Rules:** Single-account daily loss & HWM drawdown persist cleanly, while sector/correlated concentration rules remain deferred to Phase 4G-3.
+  6. **Live Broker Feed Verification:** Kite, Upstox, and Angel One adapters lack real credential integration testing.
 
 ---
 
 ## L. Future Roadmap (Proposed Milestones — Not Implemented)
 
-> **Important:** `Phase 4G-1B` through `Phase 4G-4` and later strategy phases below are **PROPOSED ROADMAP ITEMS ONLY** and are **NOT IMPLEMENTED**. `Phase 4G-1A` (`3048137`) has already shipped.
+> **Important:** `Phase 4G-2` through `Phase 4G-4` and later strategy phases below are **PROPOSED ROADMAP ITEMS ONLY** and are **NOT IMPLEMENTED**. `Phase 4G-1B` (`phase4g1b-risk-performance`) has shipped.
 
 - **Phase 4G-1A (Completed at `3048137`):** Canonical multi-source candle resolution, Decimal corporate-action engine (`split`/`bonus`/`dividend`), open-position continuity (`0005`).
-- **Phase 4G-1B (Planned — Next Milestone):** Persistent DB daily risk baselines (`session_date`, `daily_start_equity` across restarts), plus deterministic incremental indicator caching to remove O(N^2) backtest overhead without sacrificing causal guarantees.
-- **Phase 4G-2 (Planned):** Dynamic / complete NSE & BSE exchange calendar coverage, multi-chunk historical backfill orchestration, benchmark corporate-action alignment & missing-history UX analytics, and multi-thread/batch performance tuning.
+- **Phase 4G-1B (Completed at `phase4g1b-risk-performance`):** Persisted `Asia/Kolkata` daily risk sessions & carried-position baselines (`0006`), plus O(N) causal indicator series & `precompute_series()` optimization (`67–94%` speedup).
+- **Phase 4G-2 (Planned — Next Milestone):** Dynamic / complete NSE & BSE exchange calendar coverage, multi-chunk historical backfill orchestration, benchmark corporate-action alignment & missing-history UX analytics.
 - **Phase 4G-3 (Planned):** Historical survivorship-free universe & delisting modeling, persisted DB sector/concentration/correlated-exposure risk rules, market-data-less fail-closed risk audits, and consolidation of trading (`STRATEGY_REGISTRY`) & research (`RESEARCH_STRATEGY_BUILDERS`) registries + scanner CSV export.
 - **Phase 4G-4 (Planned):** Point-in-time fundamental data schema & ingestion pipeline (`reported_at` publication lag enforcement for `oneil`, future Buffett/Graham/Lynch/Munger value strategies).
 - **Later Strategy & Experiment Expansion (Planned):** Gradual research & independent test suites for the remaining 16 legend modules, and eventual strictly paper-only scheduled ₹10L deployment experiments once data integrity and risk persistence gates pass.

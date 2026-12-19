@@ -474,6 +474,30 @@ class RiskEvaluationResponse(BaseModel):
     risk_budget: Decimal
 
 
+class DailyRiskSessionResponse(OrmResponse):
+    id: str
+    account_id: str
+    session_date: date
+    session_timezone: str
+    is_trading_day: int
+    session_start_equity: Decimal
+    session_start_cash: Decimal
+    current_equity: Decimal
+    peak_equity_snapshot: Decimal
+    realized_pnl: Decimal
+    unrealized_pnl: Decimal
+    trading_costs: Decimal
+    daily_net_pnl: Decimal
+    daily_loss: Decimal
+    daily_loss_limit: Decimal
+    daily_drawdown_pct: Decimal
+    cumulative_drawdown_pct: Decimal
+    risk_status: str
+    orders_count: int
+    initialized_at: datetime
+    last_calculated_at: datetime
+
+
 # --- Orders & Executions ---
 class OrderCreateRequest(StrictModel):
     account_id: str = Field(min_length=1)

@@ -42,6 +42,7 @@ def create_order(
     status: str = "pending",
     reason: str = "",
     idempotency_key: str | None = None,
+    submitted_at: datetime | str | None = None,
 ) -> Order:
     if live_order_routing_enabled():
         raise LiveAccountForbiddenError("Live order routing must remain disabled.")
@@ -95,6 +96,11 @@ def create_order(
         status=status.strip().lower(),
         reason=reason.strip(),
         idempotency_key=idempotency_key,
+        **(
+            {"submitted_at": _normalize_optional_utc(submitted_at)}
+            if submitted_at is not None
+            else {}
+        ),
     )
     try:
         with session.begin_nested():

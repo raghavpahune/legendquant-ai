@@ -6,6 +6,7 @@ import type {
   BacktestRunResult,
   Candle,
   CorporateActionItem,
+  DailyRiskSession,
   HealthDetailsResponse,
   HealthResponse,
   HistoricalIngestPayload,
@@ -311,6 +312,21 @@ export class LegendQuantClient {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  }
+
+  getDailyRiskSession(
+    accountId: string,
+    initializeIfMissing: boolean = true,
+  ): Promise<DailyRiskSession> {
+    return this.request<DailyRiskSession>(
+      `/api/v1/risk/session/${encodeURIComponent(accountId)}?initialize_if_missing=${initializeIfMissing}`,
+    );
+  }
+
+  listDailyRiskSessions(accountId: string, limit: number = 30): Promise<DailyRiskSession[]> {
+    return this.request<DailyRiskSession[]>(
+      `/api/v1/risk/sessions/${encodeURIComponent(accountId)}?limit=${limit}`,
+    );
   }
 
   listOrders(accountId: string): Promise<OrderItem[]> {

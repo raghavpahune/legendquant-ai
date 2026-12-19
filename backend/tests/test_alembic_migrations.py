@@ -40,6 +40,8 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         "journal_entries",
         "market_data_ingestion_logs",
         "corporate_actions",
+        "daily_risk_position_baselines",
+        "daily_risk_sessions",
         "research_runs",
         "orders",
         "positions",
@@ -68,6 +70,13 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         "fractional_entitlement",
     }.issubset(pos_cols)
     engine.dispose()
+
+    command.downgrade(cfg, "0005_phase4g1a_corporate_actions")
+    engine_v5 = make_engine(db_url)
+    v5_tables = set(inspect(engine_v5).get_table_names())
+    assert "daily_risk_sessions" not in v5_tables
+    assert "daily_risk_position_baselines" not in v5_tables
+    engine_v5.dispose()
 
     command.downgrade(cfg, "0004_phase4f_research_engine")
     engine_v4 = make_engine(db_url)

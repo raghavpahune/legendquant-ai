@@ -252,6 +252,9 @@ def main() -> None:
             page.get_by_text("Completed backtest simulation.").wait_for()
 
             page.get_by_role("button", name="Risk Management").click()
+            page.get_by_text("Daily Risk Session Baseline (Asia/Kolkata)").wait_for()
+            page.get_by_text("Session Start Equity (IST Baseline)").wait_for()
+            page.get_by_text("Daily Risk Session History").wait_for()
             page.get_by_role("button", name="Save Risk Limits").click()
             page.get_by_text("Updated risk limits.").wait_for()
 

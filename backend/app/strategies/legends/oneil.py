@@ -14,9 +14,10 @@ market/RS inputs NEVER default to synthetic passing numbers; they fail closed wi
 status `UNAVAILABLE_DATA`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from app.core.money import price, to_decimal
 from app.market_data.bars import Bar
@@ -28,11 +29,17 @@ from app.strategies.framework import (
     StrategyMetadata,
 )
 from app.strategies.indicators import (
+    align_benchmark_date_indices,
     highest_high_prior,
+    highest_high_prior_series,
     rolling_high,
+    rolling_high_series,
     rolling_low,
+    rolling_low_series,
     simple_moving_average,
+    simple_moving_average_series,
     weighted_relative_strength_return,
+    weighted_relative_strength_return_series,
 )
 
 STRATEGY_CODE = "oneil"
@@ -191,6 +198,105 @@ class ONeilCanSlimStrategy(BaseStrategy):
             risk_rules_summary=f"Swing-low / {p.max_stop_fraction:.1%} max hard stop + fundamental/market gate fail-closed protection.",
         )
 
+    def apply_dynamic_eval_inputs(
+        self,
+        indicators: dict[str, Decimal | int | str | None],
+        eval_input: StrategyEvaluationInput,
+    ) -> dict[str, Decimal | int | str | None]:
+        indicators = super().apply_dynamic_eval_inputs(indicators, eval_input)
+        fund = eval_input.fundamentals
+        if fund is not None:
+            indicators["quarterly_eps_growth"] = fund.quarterly_eps_growth
+            indicators["annual_eps_growth"] = fund.annual_eps_growth
+            indicators["quarterly_sales_growth"] = fund.quarterly_sales_growth
+            indicators["institutional_holders_count"] = fund.institutional_holders_count
+            indicators["institutional_ownership_pct"] = fund.institutional_ownership_pct
+            indicators["institutional_holders_change"] = fund.institutional_holders_change
+        return indicators
+
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar] = (),
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        p = self._params
+        n = len(bars)
+        closes = [b.close for b in bars]
+        highs = [b.high for b in bars]
+        lows = [b.low for b in bars]
+
+        sma_50_s = simple_moving_average_series(closes, 50)
+        high_52w_s = rolling_high_series(highs, p.rolling_52w_period)
+        swing_low_s = rolling_low_series(lows, p.swing_low_lookback)
+        pivot_high_s = highest_high_prior_series(bars, p.breakout_pivot_lookback)
+        vol_sma_s = simple_moving_average_series([Decimal(b.volume) for b in bars], p.volume_avg_period)
+        asset_rs_s = weighted_relative_strength_return_series(closes)
+
+        bench_closes: list[Decimal] = []
+        bench_wrs_s: list[Decimal | None] = []
+        bench_sma_short_s: list[Decimal | None] = []
+        bench_sma_long_s: list[Decimal | None] = []
+        bench_idx_map: list[int] = [-1] * n
+        if benchmark_bars:
+            if precomputed_benchmark is not None:
+                bench_closes = list(precomputed_benchmark["closes"])
+                bench_wrs_s = list(precomputed_benchmark["wrs"])
+                sma_cache: dict[int, list[Decimal | None]] = precomputed_benchmark["sma_cache"]
+                bench_sma_short_s = sma_cache.setdefault(
+                    p.market_ma_short, simple_moving_average_series(bench_closes, p.market_ma_short)
+                )
+                bench_sma_long_s = sma_cache.setdefault(
+                    p.market_ma_long, simple_moving_average_series(bench_closes, p.market_ma_long)
+                )
+            else:
+                bench_closes = [b.close for b in benchmark_bars]
+                bench_wrs_s = weighted_relative_strength_return_series(bench_closes)
+                bench_sma_short_s = simple_moving_average_series(bench_closes, p.market_ma_short)
+                bench_sma_long_s = simple_moving_average_series(bench_closes, p.market_ma_long)
+            bench_idx_map = align_benchmark_date_indices(bars, benchmark_bars)
+
+        q4 = Decimal("0.0001")
+        q2 = Decimal("0.01")
+        req = self.metadata.required_bars
+        out: list[dict[str, Decimal | int | str | None]] = [{} for _ in range(n)]
+        for i in range(req - 1, n):
+            sma50 = sma_50_s[i]
+            h52 = high_52w_s[i]
+            piv = pivot_high_s[i]
+            sw = swing_low_s[i]
+            avg_v = vol_sma_s[i - 1] if i >= p.volume_avg_period else None
+            a_rs = asset_rs_s[i]
+            b_i = bench_idx_map[i]
+            b_rs = bench_wrs_s[b_i] if b_i >= 0 else None
+            excess = (a_rs - b_rs).quantize(q4) if a_rs is not None and b_rs is not None else None
+            b_cls = bench_closes[b_i] if b_i >= 0 else None
+            b_s_short = bench_sma_short_s[b_i] if b_i >= 0 else None
+            b_s_long = bench_sma_long_s[b_i] if b_i >= 0 else None
+            out[i] = {
+                "close": closes[i],
+                "sma_50": price(sma50) if sma50 is not None else None,
+                "high_52w": price(h52) if h52 is not None else None,
+                "pivot_high": price(piv) if piv is not None else None,
+                "swing_low": price(sw) if sw is not None else None,
+                "volume": bars[i].volume,
+                "avg_volume_50": avg_v.quantize(q2) if avg_v is not None else None,
+                "universe_rs_rank": None,
+                "benchmark_excess_return": excess,
+                "rs_mode": "benchmark_excess_return" if excess is not None else "unavailable",
+                "benchmark_close": price(b_cls) if b_cls is not None else None,
+                "benchmark_sma_short": price(b_s_short) if b_s_short is not None else None,
+                "benchmark_sma_long": price(b_s_long) if b_s_long is not None else None,
+                "quarterly_eps_growth": None,
+                "annual_eps_growth": None,
+                "quarterly_sales_growth": None,
+                "institutional_holders_count": None,
+                "institutional_ownership_pct": None,
+                "institutional_holders_change": None,
+            }
+        return out
+
     def compute_indicators(
         self,
         bars: Sequence[Bar],
@@ -198,20 +304,21 @@ class ONeilCanSlimStrategy(BaseStrategy):
         eval_input: StrategyEvaluationInput,
     ) -> dict[str, Decimal | int | str | None]:
         p = self._params
-        closes = [b.close for b in bars]
-        highs = [b.high for b in bars]
-        lows = [b.low for b in bars]
-
-        sma_50 = simple_moving_average(closes, 50)
-        high_52w = rolling_high(highs, p.rolling_52w_period)
-        swing_low = rolling_low(lows, p.swing_low_lookback)
+        sma_50 = simple_moving_average([b.close for b in bars[-50:]], 50)
+        high_52w = rolling_high([b.high for b in bars[-p.rolling_52w_period :]], p.rolling_52w_period)
+        swing_low = rolling_low([b.low for b in bars[-p.swing_low_lookback :]], p.swing_low_lookback)
         pivot_high = highest_high_prior(bars, p.breakout_pivot_lookback)
 
         prior_vols = [Decimal(b.volume) for b in bars[-(p.volume_avg_period + 1) : -1]]
         avg_vol = simple_moving_average(prior_vols, p.volume_avg_period)
 
-        asset_rs_ret = weighted_relative_strength_return(closes)
-        bench_closes = [b.close for b in benchmark_bars]
+        asset_rs_ret = (
+            weighted_relative_strength_return([b.close for b in bars[-252:]])
+            if len(bars) >= 252
+            else None
+        )
+        bench_tail = benchmark_bars[-max(252, p.market_ma_long) :] if benchmark_bars else ()
+        bench_closes = [b.close for b in bench_tail]
         bench_rs_ret = (
             weighted_relative_strength_return(bench_closes)
             if len(bench_closes) >= 252

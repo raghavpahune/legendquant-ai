@@ -12,9 +12,10 @@ Preserves core Phase 4B/4C strategies cleanly while completing coverage of:
 None of the experimental quantitative rules claim profitability or replace live execution controls.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from app.core.money import price, to_decimal
 from app.market_data.bars import Bar
@@ -26,14 +27,22 @@ from app.strategies.framework import (
     StrategyMetadata,
 )
 from app.strategies.indicators import (
+    align_benchmark_date_indices,
     atr_decimal,
+    atr_decimal_series,
     bollinger_zscore,
+    bollinger_zscore_series,
     lowest_low_prior,
+    lowest_low_prior_series,
     percentage_return,
     relative_volume,
+    relative_volume_series,
     rsi_wilder,
+    rsi_wilder_series,
     simple_moving_average,
+    simple_moving_average_series,
     weighted_relative_strength_return,
+    weighted_relative_strength_return_series,
 )
 from app.strategies.legends.minervini import (
     MinerviniParameters,
@@ -139,6 +148,36 @@ class QuantMomentumStrategy(BaseStrategy):
             required_indicators=(f"SMA({p.sma_trend_period})", f"ROC({p.roc_short_period})", f"ROC({p.roc_long_period})", f"RSI({p.rsi_period})"),
             risk_rules_summary=f"Max stop {p.max_stop_fraction:.1%}; exit on SMA({p.sma_trend_period}) breakdown or RSI < 42.",
         )
+
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar] = (),  # noqa: ARG002
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,  # noqa: ARG002
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        p = self._params
+        n = len(bars)
+        closes = [b.close for b in bars]
+        sma_s = simple_moving_average_series(closes, p.sma_trend_period)
+        rsi_s = rsi_wilder_series(closes, p.rsi_period)
+        swing_low_s = lowest_low_prior_series(bars, p.swing_low_lookback)
+        q4 = Decimal("0.0001")
+        req = self.metadata.required_bars
+        out: list[dict[str, Decimal | int | str | None]] = [{} for _ in range(n)]
+        for i in range(req - 1, n):
+            sma_t = sma_s[i]
+            roc_s = percentage_return(closes[i - p.roc_short_period], closes[i])
+            roc_l = percentage_return(closes[i - p.roc_long_period], closes[i])
+            out[i] = {
+                "close": closes[i],
+                "sma_trend": price(sma_t) if sma_t is not None else None,
+                "roc_short": roc_s.quantize(q4) if roc_s is not None else None,
+                "roc_long": roc_l.quantize(q4) if roc_l is not None else None,
+                "rsi_14": rsi_s[i],
+                "swing_low": swing_low_s[i],
+            }
+        return out
 
     def compute_indicators(
         self,
@@ -344,6 +383,36 @@ class QuantMeanReversionStrategy(BaseStrategy):
             risk_rules_summary=f"2x ATR stop capped at {p.max_stop_fraction:.1%}; SMA({p.long_sma_period}) trend-break invalidation.",
         )
 
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar] = (),  # noqa: ARG002
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,  # noqa: ARG002
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        p = self._params
+        n = len(bars)
+        closes = [b.close for b in bars]
+        sma_long_s = simple_moving_average_series(closes, p.long_sma_period)
+        sma_rev_s = simple_moving_average_series(closes, p.reversion_sma_period)
+        rsi_s = rsi_wilder_series(closes, p.rsi_period)
+        z_s = bollinger_zscore_series(closes, p.reversion_sma_period)
+        atr_s = atr_decimal_series(bars, p.atr_period)
+        req = self.metadata.required_bars
+        out: list[dict[str, Decimal | int | str | None]] = [{} for _ in range(n)]
+        for i in range(req - 1, n):
+            sl = sma_long_s[i]
+            sr = sma_rev_s[i]
+            out[i] = {
+                "close": closes[i],
+                "sma_long": price(sl) if sl is not None else None,
+                "sma_rev": price(sr) if sr is not None else None,
+                "rsi_14": rsi_s[i],
+                "zscore_20": z_s[i],
+                "atr_14": atr_s[i],
+            }
+        return out
+
     def compute_indicators(
         self,
         bars: Sequence[Bar],
@@ -352,11 +421,11 @@ class QuantMeanReversionStrategy(BaseStrategy):
     ) -> dict[str, Decimal | int | str | None]:
         p = self._params
         closes = [b.close for b in bars]
-        sma_long = simple_moving_average(closes, p.long_sma_period)
-        sma_rev = simple_moving_average(closes, p.reversion_sma_period)
+        sma_long = simple_moving_average(closes[-p.long_sma_period :], p.long_sma_period)
+        sma_rev = simple_moving_average(closes[-p.reversion_sma_period :], p.reversion_sma_period)
         rsi = rsi_wilder(closes, p.rsi_period)
-        z = bollinger_zscore(closes, p.reversion_sma_period)
-        atr = atr_decimal(bars, p.atr_period)
+        z = bollinger_zscore(closes[-p.reversion_sma_period :], p.reversion_sma_period)
+        atr = atr_decimal(bars[-(p.atr_period + 1) :], p.atr_period)
         return {
             "close": closes[-1],
             "sma_long": price(sma_long) if sma_long is not None else None,
@@ -540,6 +609,55 @@ class QuantMultiFactorStrategy(BaseStrategy):
             risk_rules_summary=f"Max stop {p.max_stop_fraction:.1%}; close < SMA(50) exit; fail-closed RS gate.",
         )
 
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar] = (),
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        n = len(bars)
+        closes = [b.close for b in bars]
+        sma50_s = simple_moving_average_series(closes, 50)
+        sma200_s = simple_moving_average_series(closes, 200)
+        rsi14_s = rsi_wilder_series(closes, 14)
+        rel_vol_s = relative_volume_series(bars, 20)
+        asset_rs_s = weighted_relative_strength_return_series(closes)
+
+        bench_wrs_s: list[Decimal | None] = []
+        bench_idx_map: list[int] = [-1] * n
+        if benchmark_bars:
+            if precomputed_benchmark is not None and "wrs" in precomputed_benchmark:
+                bench_wrs_s = list(precomputed_benchmark["wrs"])
+            else:
+                bench_wrs_s = weighted_relative_strength_return_series(
+                    [b.close for b in benchmark_bars]
+                )
+            bench_idx_map = align_benchmark_date_indices(bars, benchmark_bars)
+
+        q4 = Decimal("0.0001")
+        req = self.metadata.required_bars
+        out: list[dict[str, Decimal | int | str | None]] = [{} for _ in range(n)]
+        for i in range(req - 1, n):
+            sma50 = sma50_s[i]
+            sma200 = sma200_s[i]
+            roc63 = percentage_return(closes[i - 63], closes[i]) if i >= 63 else None
+            a_rs = asset_rs_s[i]
+            b_i = bench_idx_map[i]
+            b_rs = bench_wrs_s[b_i] if b_i >= 0 else None
+            out[i] = {
+                "close": closes[i],
+                "sma_50": price(sma50) if sma50 is not None else None,
+                "sma_200": price(sma200) if sma200 is not None else None,
+                "roc_63": roc63.quantize(q4) if roc63 is not None else None,
+                "rsi_14": rsi14_s[i],
+                "rel_volume": rel_vol_s[i],
+                "asset_rs_return": a_rs.quantize(q4) if a_rs is not None else None,
+                "bench_rs_return": b_rs.quantize(q4) if b_rs is not None else None,
+                "universe_rs_rank": None,
+            }
+        return out
+
     def compute_indicators(
         self,
         bars: Sequence[Bar],
@@ -548,15 +666,15 @@ class QuantMultiFactorStrategy(BaseStrategy):
     ) -> dict[str, Decimal | int | str | None]:
         closes = [b.close for b in bars]
         curr_close = closes[-1]
-        sma50 = simple_moving_average(closes, 50)
-        sma200 = simple_moving_average(closes, 200)
+        sma50 = simple_moving_average(closes[-50:], 50)
+        sma200 = simple_moving_average(closes[-200:], 200)
         roc63 = percentage_return(closes[-64], curr_close) if len(closes) >= 64 else None
         rsi14 = rsi_wilder(closes, 14)
         rel_vol = relative_volume(bars, 20)
-        asset_rs = weighted_relative_strength_return(closes)
+        asset_rs = weighted_relative_strength_return(closes[-252:])
         bench_rs = (
-            weighted_relative_strength_return([b.close for b in benchmark_bars])
-            if benchmark_bars
+            weighted_relative_strength_return([b.close for b in benchmark_bars[-252:]])
+            if len(benchmark_bars) >= 252
             else None
         )
         return {

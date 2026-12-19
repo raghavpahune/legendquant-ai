@@ -44,6 +44,10 @@ def update_risk_limits(
     row.updated_at = datetime.now(timezone.utc)
     session.flush()
 
+    from app.services.daily_risk import ensure_daily_risk_session
+
+    ensure_daily_risk_session(session, account_id=account_id, refresh_existing=True)
+
     record_audit(
         session,
         actor=actor,

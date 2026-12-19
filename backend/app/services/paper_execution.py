@@ -24,6 +24,10 @@ from app.models.tables import (
 from app.risk.engine import EntryApproval, RiskLimits, approve_long_entry, make_order_id, make_signal_id
 from app.services.accounts import get_account_with_limits
 from app.services.audit import record_audit
+from app.services.daily_risk import (
+    ensure_daily_risk_session,
+    recalculate_daily_risk_session,
+)
 from app.services.exceptions import DuplicateOrderError, LiveAccountForbiddenError
 from app.services.executions import record_execution
 from app.services.journal import record_journal_entry
@@ -354,6 +358,9 @@ def evaluate_entry_risk_for_account(
     signal_close: Decimal | None = None,
     requested_quantity: int | None = None,
     costs: CostSchedule = DEMO_V1,
+    as_of: datetime | None = None,
+    mark_prices: dict[str, Decimal] | None = None,
+    strict_baseline: bool = False,
 ) -> tuple[RiskDecision, EntryApproval]:
     """Run central Risk Engine evaluation against persisted account state and record RiskDecision."""
     account, limit_row = get_account_with_limits(session, account_id)
@@ -403,9 +410,49 @@ def evaluate_entry_risk_for_account(
     else:
         raise ValueError("No market data or signal_close provided for risk evaluation.")
 
-    mark_prices = {inst.id: bars[-1].close} if bars else {}
-    portfolio = get_portfolio_summary(session, account_id=account.id, mark_prices=mark_prices)
+    resolved_marks: dict[str, Decimal] = dict(mark_prices or {})
+    if bars and inst.id not in resolved_marks:
+        resolved_marks[inst.id] = bars[-1].close
+    portfolio = get_portfolio_summary(session, account_id=account.id, mark_prices=resolved_marks)
     limits = to_domain_limits(limit_row)
+
+    try:
+        daily_session = ensure_daily_risk_session(
+            session,
+            account_id=account.id,
+            as_of=as_of,
+            mark_prices=resolved_marks or None,
+            strict_baseline=strict_baseline,
+            refresh_existing=True,
+        )
+    except (LookupError, ValueError) as exc:
+        budget = money(portfolio.cash * limits.risk_fraction, allow_negative=False)
+        approval = EntryApproval(
+            approved=False,
+            reason=f"daily risk baseline unavailable: {exc}",
+            quantity=0,
+            reference_price=price(resolved_close),
+            stop_price=price(resolved_close * (Decimal("1") - limits.stop_fraction)),
+            potential_loss=Decimal("0.00"),
+            risk_budget=budget,
+        )
+        decision = record_risk_decision(
+            session,
+            account_id=account.id,
+            signal_id=sig_row.id if sig_row else None,
+            approval=approval,
+        )
+        record_audit(
+            session,
+            actor="risk_service",
+            action="risk_evaluated",
+            detail=(
+                f"account={account.name} instrument={inst.symbol} verdict={decision.verdict} "
+                f"qty={decision.quantity} reason={decision.reason}"
+            ),
+            account_id=account.id,
+        )
+        return decision, approval
 
     duplicate_signal = False
     duplicate_order = False
@@ -434,22 +481,18 @@ def evaluate_entry_risk_for_account(
         )
         duplicate_order = existing_order is not None
 
-    orders_sent = len(
-        session.scalars(select(Order.id).where(Order.account_id == account.id)).all()
-    )
-
     approval = approve_long_entry(
         signal_close=resolved_close,
         cash=portfolio.cash,
-        equity=portfolio.total_equity,
+        equity=daily_session.current_equity,
         initial_cash=portfolio.initial_cash,
-        peak_equity=portfolio.peak_equity,
-        daily_start_equity=portfolio.initial_cash,
-        realized_pnl=portfolio.realized_pnl,
-        unrealized_pnl=portfolio.unrealized_pnl,
-        trading_costs=Decimal("0.00"),
+        peak_equity=max(portfolio.peak_equity, daily_session.peak_equity_snapshot),
+        daily_start_equity=daily_session.session_start_equity,
+        realized_pnl=daily_session.realized_pnl,
+        unrealized_pnl=daily_session.unrealized_pnl,
+        trading_costs=daily_session.trading_costs,
         open_positions=portfolio.open_positions_count,
-        orders_sent=orders_sent,
+        orders_sent=daily_session.orders_count,
         data_ok=data_ok,
         duplicate_signal=duplicate_signal,
         duplicate_order=duplicate_order,
@@ -489,6 +532,7 @@ def submit_paper_order(
     limit_price: Decimal | None = None,
     stop_price: Decimal | None = None,
     idempotency_key: str | None = None,
+    submitted_at: datetime | str | None = None,
 ) -> Order:
     """Create a pending paper order linked to account, instrument, signal, and risk decision."""
     if live_order_routing_enabled():
@@ -497,6 +541,22 @@ def submit_paper_order(
     inst = session.get(Instrument, instrument_id)
     if inst is None:
         raise LookupError(f"Instrument not found: {instrument_id}")
+
+    sub_ts: datetime | None = None
+    if submitted_at is not None:
+        sub_ts = (
+            submitted_at.astimezone(timezone.utc)
+            if isinstance(submitted_at, datetime)
+            else parse_timestamp(submitted_at).astimezone(timezone.utc)
+        )
+    daily_session = ensure_daily_risk_session(
+        session,
+        account_id=account_id,
+        as_of=sub_ts,
+        refresh_existing=True,
+    )
+    if side.strip().lower() == "buy" and daily_session.risk_status != "within_limits":
+        raise ValueError(f"Daily risk session blocked new buy order: {daily_session.risk_status}")
 
     signal_time: datetime | None = None
     resolved_strategy = strategy_code.strip() if strategy_code else None
@@ -535,6 +595,12 @@ def submit_paper_order(
         status="pending",
         reason="submitted",
         idempotency_key=idempotency_key,
+        submitted_at=sub_ts,
+    )
+    recalculate_daily_risk_session(
+        session,
+        risk_session=daily_session,
+        as_of=sub_ts,
     )
     record_audit(
         session,
@@ -601,6 +667,14 @@ def execute_paper_order(
         exec_time = fill_time.astimezone(timezone.utc)
     else:
         exec_time = parse_timestamp(fill_time).astimezone(timezone.utc)
+
+    # Snapshot opening session baseline BEFORE mutating cash, positions, or executions.
+    daily_session = ensure_daily_risk_session(
+        session,
+        account_id=account.id,
+        as_of=exec_time,
+        refresh_existing=False,
+    )
 
     record_execution(
         session,
@@ -720,6 +794,12 @@ def execute_paper_order(
         session, account_id=account.id, mark_prices={inst.id: exec_price}
     )
     update_peak_equity(session, account, equity=summary.total_equity)
+    recalculate_daily_risk_session(
+        session,
+        risk_session=daily_session,
+        as_of=exec_time,
+        mark_prices={inst.id: exec_price},
+    )
     record_audit(
         session,
         actor="execution_service",

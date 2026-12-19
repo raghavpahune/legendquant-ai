@@ -1,11 +1,12 @@
 """Reusable quantitative strategy framework with causal anti-lookahead enforcement."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
+from typing import Any
 
 from app.core.money import price, to_decimal
 from app.market_data.bars import Bar
@@ -110,6 +111,30 @@ class StrategyEvaluationInput:
     open_stop_price: Decimal | None = None
     seen_signal_ids: frozenset[str] = field(default_factory=frozenset)
     prevalidated: bool = False
+    precomputed_indicators: Mapping[str, Decimal | int | str | None] | None = None
+
+
+class _CausalBarPrefixView(Sequence[Bar]):
+    """Zero-copy read-only prefix view enforcing strict upper index bound `end_idx`."""
+
+    __slots__ = ("_bars", "_end_idx")
+
+    def __init__(self, bars: Sequence[Bar], end_idx: int) -> None:
+        self._bars = bars
+        self._end_idx = end_idx
+
+    def __len__(self) -> int:
+        return self._end_idx + 1
+
+    def __getitem__(self, item):  # type: ignore[override]
+        n = self._end_idx + 1
+        if isinstance(item, slice):
+            start, stop, step = item.indices(n)
+            return self._bars[start:stop:step]
+        idx = item + n if item < 0 else item
+        if idx < 0 or idx >= n:
+            raise IndexError("Causal bar prefix index out of range")
+        return self._bars[idx]
 
 
 @dataclass(frozen=True)
@@ -209,7 +234,7 @@ class BaseStrategy(ABC):
 
     def validate_inputs(
         self, eval_input: StrategyEvaluationInput
-    ) -> tuple[list[Bar], list[Bar], list[str]]:
+    ) -> tuple[Sequence[Bar], Sequence[Bar], list[str]]:
         bars = eval_input.bars
         if not bars:
             return [], [], ["input series is empty"]
@@ -220,13 +245,15 @@ class BaseStrategy(ABC):
         if end_idx < 0 or end_idx >= len(bars):
             return [], [], [f"eval_index {end_idx} out of bounds for {len(bars)} bars"]
 
-        # Structural anti-lookahead slice: future bars after `end_idx` are dropped before indicators run
-        causal_bars = list(bars[: end_idx + 1])
-        issues = (
-            []
-            if eval_input.prevalidated
-            else _validate_bar_sequence(causal_bars, label="bars")
-        )
+        # Structural anti-lookahead slice: future bars after `end_idx` are strictly unreachable
+        if eval_input.prevalidated:
+            causal_bars: Sequence[Bar] = (
+                bars if end_idx == len(bars) - 1 else _CausalBarPrefixView(bars, end_idx)
+            )
+            issues: list[str] = []
+        else:
+            causal_bars = list(bars[: end_idx + 1])
+            issues = _validate_bar_sequence(causal_bars, label="bars")
 
         if eval_input.open_entry_price is not None:
             try:
@@ -304,12 +331,10 @@ class BaseStrategy(ABC):
                 f"insufficient historical data: require at least {required} bars, got {len(causal_bars)}"
             )
 
-        causal_bench: list[Bar] = []
+        causal_bench: Sequence[Bar] = []
         if not issues:
             if eval_input.prevalidated:
-                causal_bench = (
-                    list(eval_input.benchmark_bars) if eval_input.benchmark_bars else []
-                )
+                causal_bench = eval_input.benchmark_bars or ()
             else:
                 current_utc = _parse_utc(causal_bars[-1].bar_time)
                 causal_bench, bench_issues = _causal_benchmark_slice(
@@ -318,6 +343,28 @@ class BaseStrategy(ABC):
                 issues.extend(bench_issues)
 
         return causal_bars, causal_bench, issues
+
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],  # noqa: ARG002
+        benchmark_bars: Sequence[Bar] = (),  # noqa: ARG002
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,  # noqa: ARG002
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        """Optionally return O(N) causal indicator dicts aligned 1:1 with `bars`."""
+        return []
+
+    def apply_dynamic_eval_inputs(
+        self,
+        indicators: dict[str, Decimal | int | str | None],
+        eval_input: StrategyEvaluationInput,
+    ) -> dict[str, Decimal | int | str | None]:
+        """Overlay bar-independent cross-sectional/fundamental runtime inputs onto precomputed indicators."""
+        if eval_input.universe_rs_rank is not None:
+            indicators["universe_rs_rank"] = eval_input.universe_rs_rank
+            if "rs_mode" in indicators:
+                indicators["rs_mode"] = "universe_rank"
+        return indicators
 
     @abstractmethod
     def compute_indicators(
@@ -486,7 +533,12 @@ class BaseStrategy(ABC):
             )
 
         assert last_bar is not None
-        indicators = self.compute_indicators(causal_bars, causal_bench, eval_input)
+        if eval_input.precomputed_indicators is not None:
+            indicators = self.apply_dynamic_eval_inputs(
+                dict(eval_input.precomputed_indicators), eval_input
+            )
+        else:
+            indicators = self.compute_indicators(causal_bars, causal_bench, eval_input)
 
         if eval_input.has_open_position:
             exit_met, exit_checks = self.evaluate_exit(causal_bars, indicators, eval_input)

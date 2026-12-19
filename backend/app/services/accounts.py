@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.money import money
 from app.models.tables import (
     Account,
+    DailyRiskPositionBaseline,
+    DailyRiskSession,
     Execution,
     JournalEntry,
     Order,
@@ -69,6 +71,10 @@ def create_paper_account(
     )
     session.add(risk_limit)
     session.flush()
+
+    from app.services.daily_risk import ensure_daily_risk_session
+
+    ensure_daily_risk_session(session, account_id=account.id, refresh_existing=False)
 
     record_audit(
         session,
@@ -170,6 +176,18 @@ def reset_demo_account(
     order_ids = list(
         session.scalars(select(Order.id).where(Order.account_id == account.id)).all()
     )
+    session_ids = list(
+        session.scalars(
+            select(DailyRiskSession.id).where(DailyRiskSession.account_id == account.id)
+        ).all()
+    )
+    if session_ids:
+        session.execute(
+            delete(DailyRiskPositionBaseline).where(
+                DailyRiskPositionBaseline.session_id.in_(session_ids)
+            )
+        )
+    session.execute(delete(DailyRiskSession).where(DailyRiskSession.account_id == account.id))
     session.execute(delete(JournalEntry).where(JournalEntry.account_id == account.id))
     session.execute(delete(Position).where(Position.account_id == account.id))
     if order_ids:
@@ -181,6 +199,10 @@ def reset_demo_account(
     account.cash = target_cash
     account.peak_equity = target_cash
     session.flush()
+
+    from app.services.daily_risk import ensure_daily_risk_session
+
+    ensure_daily_risk_session(session, account_id=account.id, refresh_existing=False)
 
     record_audit(
         session,

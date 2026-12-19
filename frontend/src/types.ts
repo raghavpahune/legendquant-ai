@@ -292,6 +292,35 @@ export interface RiskEvaluation {
   risk_budget: string;
 }
 
+export interface DailyRiskSession {
+  id: string;
+  account_id: string;
+  session_date: string;
+  session_timezone: string;
+  is_trading_day: number;
+  session_start_equity: string;
+  session_start_cash: string;
+  current_equity: string;
+  peak_equity_snapshot: string;
+  realized_pnl: string;
+  unrealized_pnl: string;
+  trading_costs: string;
+  daily_net_pnl: string;
+  daily_loss: string;
+  daily_loss_limit: string;
+  daily_drawdown_pct: string;
+  cumulative_drawdown_pct: string;
+  risk_status:
+    | 'within_limits'
+    | 'daily_loss_breached'
+    | 'max_drawdown_breached'
+    | 'kill_switch_engaged'
+    | string;
+  orders_count: number;
+  initialized_at: string;
+  last_calculated_at: string;
+}
+
 export interface OrderItem {
   id: string;
   account_id: string;

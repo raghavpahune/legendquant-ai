@@ -491,6 +491,54 @@ function createStubClient(): LegendQuantClient {
     updated_at: '2026-12-18T00:00:00Z',
   });
   vi.spyOn(client, 'listRiskDecisions').mockResolvedValue([]);
+  vi.spyOn(client, 'getDailyRiskSession').mockResolvedValue({
+    id: 'drs-1',
+    account_id: 'acct-demo',
+    session_date: '2026-12-19',
+    session_timezone: 'Asia/Kolkata',
+    is_trading_day: 0,
+    session_start_equity: '1000000.00',
+    session_start_cash: '1000000.00',
+    current_equity: '989260.67',
+    peak_equity_snapshot: '1000000.00',
+    realized_pnl: '-10244.47',
+    unrealized_pnl: '0.00',
+    trading_costs: '494.86',
+    daily_net_pnl: '-10739.33',
+    daily_loss: '10739.33',
+    daily_loss_limit: '20000.00',
+    daily_drawdown_pct: '1.07',
+    cumulative_drawdown_pct: '1.07',
+    risk_status: 'within_limits',
+    orders_count: 2,
+    initialized_at: '2026-12-19T03:45:00Z',
+    last_calculated_at: '2026-12-19T04:00:00Z',
+  });
+  vi.spyOn(client, 'listDailyRiskSessions').mockResolvedValue([
+    {
+      id: 'drs-1',
+      account_id: 'acct-demo',
+      session_date: '2026-12-19',
+      session_timezone: 'Asia/Kolkata',
+      is_trading_day: 0,
+      session_start_equity: '1000000.00',
+      session_start_cash: '1000000.00',
+      current_equity: '989260.67',
+      peak_equity_snapshot: '1000000.00',
+      realized_pnl: '-10244.47',
+      unrealized_pnl: '0.00',
+      trading_costs: '494.86',
+      daily_net_pnl: '-10739.33',
+      daily_loss: '10739.33',
+      daily_loss_limit: '20000.00',
+      daily_drawdown_pct: '1.07',
+      cumulative_drawdown_pct: '1.07',
+      risk_status: 'within_limits',
+      orders_count: 2,
+      initialized_at: '2026-12-19T03:45:00Z',
+      last_calculated_at: '2026-12-19T04:00:00Z',
+    },
+  ]);
   vi.spyOn(client, 'listPositions').mockResolvedValue([]);
   vi.spyOn(client, 'listOrders').mockResolvedValue([]);
   vi.spyOn(client, 'listJournal').mockResolvedValue([]);
@@ -1198,5 +1246,54 @@ describe('App Navigation and Safety Badges', () => {
     await waitFor(() => {
       expect(reconcileSpy).toHaveBeenCalledWith('acct-demo');
     });
+  });
+
+  it('displays persistent Asia/Kolkata daily risk baseline, utilization, and history across themes', async () => {
+    const client = createStubClient();
+    const drSpy = vi.spyOn(client, 'getDailyRiskSession').mockResolvedValue({
+      id: 'drs-live',
+      account_id: 'acct-demo',
+      session_date: '2026-12-21',
+      session_timezone: 'Asia/Kolkata',
+      is_trading_day: 1,
+      session_start_equity: '1000000.00',
+      session_start_cash: '800000.00',
+      current_equity: '985000.00',
+      peak_equity_snapshot: '1050000.00',
+      realized_pnl: '-8000.00',
+      unrealized_pnl: '-6500.00',
+      trading_costs: '500.00',
+      daily_net_pnl: '-15000.00',
+      daily_loss: '15000.00',
+      daily_loss_limit: '20000.00',
+      daily_drawdown_pct: '1.50',
+      cumulative_drawdown_pct: '6.19',
+      risk_status: 'within_limits',
+      orders_count: 3,
+      initialized_at: '2026-12-21T03:45:00Z',
+      last_calculated_at: '2026-12-21T06:00:00Z',
+    });
+
+    render(<App initialClient={client} initialToken="tok" />);
+    await waitFor(() => {
+      expect(screen.getByText(/API Token Active/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Risk Management' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Daily Risk Session Baseline \(Asia\/Kolkata\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Daily Loss vs Limit \(75.0% Used\)/i)).toBeInTheDocument();
+      expect(screen.getAllByText('Within Limits').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('Trading Session')).toBeInTheDocument();
+      expect(screen.getByText(/Daily Risk Session History \(1\)/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Refresh Daily Risk Session/i }));
+    await waitFor(() => {
+      expect(drSpy).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Switch to Dark Mode/i }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 });

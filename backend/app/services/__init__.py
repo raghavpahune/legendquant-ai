@@ -10,6 +10,15 @@ from app.services.accounts import (
     reset_demo_account,
 )
 from app.services.audit import list_audit_logs, record_audit
+from app.services.daily_risk import (
+    ensure_daily_risk_session,
+    get_current_daily_risk_session,
+    is_kolkata_trading_day,
+    kolkata_session_date,
+    kolkata_session_utc_bounds,
+    list_daily_risk_sessions,
+    recalculate_daily_risk_session,
+)
 from app.services.exceptions import (
     DemoAccountProtectionError,
     DuplicateOrderError,
@@ -117,6 +126,7 @@ __all__ = [
     "create_paper_account",
     "credit_from_sell",
     "debit_for_buy",
+    "ensure_daily_risk_session",
     "ensure_sample_strategy",
     "ensure_strategy_for_code",
     "evaluate_entry_risk_for_account",
@@ -130,6 +140,7 @@ __all__ = [
     "get_account",
     "get_account_by_name",
     "get_account_with_limits",
+    "get_current_daily_risk_session",
     "get_data_coverage",
     "get_open_position",
     "get_or_create_demo_account",
@@ -139,8 +150,12 @@ __all__ = [
     "get_research_run",
     "ingest_bars",
     "ingest_from_provider",
+    "is_kolkata_trading_day",
+    "kolkata_session_date",
+    "kolkata_session_utc_bounds",
     "list_audit_logs",
     "list_corporate_actions",
+    "list_daily_risk_sessions",
     "list_ingestion_logs",
     "list_instrument_mappings",
     "list_journal_entries",
@@ -149,6 +164,7 @@ __all__ = [
     "list_strategy_historical_performance",
     "load_candles_as_bars",
     "open_position",
+    "recalculate_daily_risk_session",
     "reconcile_account_positions_corporate_actions",
     "record_audit",
     "record_corporate_actions",

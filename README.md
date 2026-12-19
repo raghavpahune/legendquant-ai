@@ -6,7 +6,7 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
 
 ---
 
-## Current Repository Status (Phase 4F)
+## Current Repository Status (Phase 4G-1B)
 
 - **Implemented & Verified:**
   - Decimal financial math (`backend/app/core/money.py`) rejecting binary floats, `NaN`, `Infinity`, and negative prices/fees.
@@ -20,8 +20,8 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
     - Multi-stock NSE/BSE scanner with transparent 0–100 scoring, explicit provenance filtering (`real_only` default), RSI(14), ATR(14), SMA 20/50/150/200, Relative Volume, RS Rank, breakout/pullback flags, and non-fabricated `market_cap`.
     - Categorized Strategy Research Library across all 7 categories (`Momentum`, `Trend Following`, `Mean Reversion`, `Breakout`, `Volume-Based`, `Fundamental`, `Multi-Factor`).
     - Causal multi-stock historical backtester, transaction-cost & slippage modeling, benchmark excess return, market-regime breakdown, chronological walk-forward validation with embargo gaps, side-by-side strategy comparison, sample-sufficiency suppression guards (`<90d` CAGR, `<30` observations Sharpe/Sortino), and persisted `research_runs` history (`16` DB tables at `0004_phase4f_research_engine`).
-  - Causal Strategy Framework (`backend/app/strategies/framework.py`, `registry.py`), extended `Decimal` indicators & Mansfield RS (`indicators.py`), experimental `sample_sma_volume` baseline (`sample_sma.py`), and three implemented investor strategies (`minervini`, `oneil`, `weinstein`) plus research rules (`quant_momentum`, `quant_mean_reversion`, `quant_multifactor`).
-  - Risk engine (`backend/app/risk/engine.py`) with persistent high-water-mark drawdown, `Asia/Kolkata` daily-loss tracking, parameter validation, and separated bar/signal/order deduplication.
+  - Causal Strategy Framework (`backend/app/strategies/framework.py`, `registry.py`), extended `Decimal` indicators & O(N) causal series (`indicators.py`), precomputed zero-copy backtest evaluation (`research/engine.py`), experimental `sample_sma_volume` baseline (`sample_sma.py`), three implemented investor strategies (`minervini`, `oneil`, `weinstein`), and research rules (`quant_momentum`, `quant_mean_reversion`, `quant_multifactor`).
+  - Risk engine (`backend/app/risk/engine.py`) and persisted `Asia/Kolkata` daily risk baseline engine (`backend/app/services/daily_risk.py`, `0006_phase4g1b_daily_risk_sessions`, `docs/RISK_MANAGEMENT.md`) with high-water-mark drawdown, carried-position opening mark snapshots (`DailyRiskPositionBaseline`), fee inclusion without double-counting, and midnight transitions.
   - Paper-trading simulator (`backend/app/execution/paper/simulator.py`) with symmetric buy/sell liquidity participation limits, partial fills/exits, open-position & order/cost accounting, conservative intrabar stop-before-target ambiguity handling, and same-bar re-entry prevention.
   - Hardened SQLAlchemy models (`backend/app/models/tables.py`) using `Numeric` precision, `UTCDateTime`, paper-only check constraints, and account-scoped uniqueness (`docs/DATABASE_SCHEMA.md`).
   - Alembic migration system (`alembic.ini`, `backend/alembic/`, `docs/DATABASE_MIGRATIONS.md`) supporting SQLite batch migrations and PostgreSQL compatibility.
@@ -117,12 +117,15 @@ cd ..
 python frontend\e2e\test_browser_workflow.py
 ```
 
-For schema, migration, transaction, and strategy documentation see:
+For schema, migration, transaction, risk, and strategy documentation see:
 - [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md)
 - [`docs/DATABASE_MIGRATIONS.md`](docs/DATABASE_MIGRATIONS.md)
 - [`docs/PERSISTENCE_ARCHITECTURE.md`](docs/PERSISTENCE_ARCHITECTURE.md)
+- [`docs/RISK_MANAGEMENT.md`](docs/RISK_MANAGEMENT.md)
 - [`docs/MARKET_DATA_PROVIDERS.md`](docs/MARKET_DATA_PROVIDERS.md)
 - [`docs/RESEARCH_ENGINE.md`](docs/RESEARCH_ENGINE.md)
+- [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md)
+- [`docs/PHASE_4G_1B_REPORT.md`](docs/PHASE_4G_1B_REPORT.md)
 - [`docs/STRATEGY_FRAMEWORK.md`](docs/STRATEGY_FRAMEWORK.md)
 - [`docs/strategies/MINERVINI_TREND_TEMPLATE.md`](docs/strategies/MINERVINI_TREND_TEMPLATE.md)
 - [`docs/strategies/ONEIL_CAN_SLIM.md`](docs/strategies/ONEIL_CAN_SLIM.md)

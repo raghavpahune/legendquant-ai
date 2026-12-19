@@ -8,8 +8,9 @@ stop, or a later close back under the average.
 """
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from typing import Any
 
 from app.core.money import price
 from app.market_data.bars import Bar
@@ -20,7 +21,7 @@ from app.strategies.framework import (
     StrategyEvaluationInput,
     StrategyMetadata,
 )
-from app.strategies.indicators import simple_moving_average
+from app.strategies.indicators import simple_moving_average, simple_moving_average_series
 
 STRATEGY_CODE = "sample_sma_volume"
 STRATEGY_NAME = "Sample SMA and volume cross"
@@ -107,6 +108,34 @@ class SampleSmaVolumeStrategy(BaseStrategy):
             required_indicators=(f"SMA({self._period})", f"Volume SMA({self._period})"),
             risk_rules_summary=f"Fixed {self._stop_fraction:.1%} stop below entry; exit on close below SMA({self._period}).",
         )
+
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar] = (),  # noqa: ARG002
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,  # noqa: ARG002
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        n = len(bars)
+        closes = [b.close for b in bars]
+        volumes = [Decimal(b.volume) for b in bars]
+        sma_s = simple_moving_average_series(closes, self._period)
+        vol_s = simple_moving_average_series(volumes, self._period)
+        q2 = Decimal("0.01")
+        out: list[dict[str, Decimal | int | str | None]] = [{} for _ in range(n)]
+        for i in range(1, n):
+            prev_sma = sma_s[i - 1]
+            curr_sma = sma_s[i]
+            avg_vol = vol_s[i]
+            out[i] = {
+                "close": closes[i],
+                "prev_close": closes[i - 1],
+                "prev_sma": price(prev_sma) if prev_sma is not None else None,
+                "sma": price(curr_sma) if curr_sma is not None else None,
+                "volume": bars[i].volume,
+                "avg_volume": avg_vol.quantize(q2) if avg_vol is not None else None,
+            }
+        return out
 
     def compute_indicators(
         self,

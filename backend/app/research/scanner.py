@@ -18,7 +18,6 @@ from app.market_data.corporate_actions import (
 )
 from app.market_data.quality import parse_timestamp, series_issues
 from app.models.tables import Instrument
-from app.services.market_data import list_corporate_actions, resolve_candles_as_bars
 from app.strategies.indicators import (
     atr_decimal,
     compute_rs_percentile,
@@ -176,6 +175,8 @@ def scan_market_universe(
     flt = filters or MultiStockScanFilters()
     if flt.adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
         raise ValueError(f"Unsupported adjustment_mode: {flt.adjustment_mode!r}")
+
+    from app.services.market_data import list_corporate_actions, resolve_candles_as_bars
 
     exch_filter = {e.strip().upper() for e in flt.exchanges if e.strip()}
     sector_filter = {s.strip().lower() for s in flt.sectors if s.strip()}

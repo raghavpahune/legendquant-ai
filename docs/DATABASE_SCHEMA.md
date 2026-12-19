@@ -1,6 +1,6 @@
 # Database Schema (`backend/app/models/tables.py`)
 
-This document describes the active 17-table Phase 4G-1A schema supporting paper-trading persistence, NSE/BSE market-data provider metadata, corporate-action position continuity, and quantitative research history in SQLite (default) and PostgreSQL 16 (migration head: `0005_phase4g1a_corporate_actions`).
+This document describes the active 19-table Phase 4G-1B schema supporting paper-trading persistence, NSE/BSE market-data provider metadata, corporate-action position continuity, persistent Asia/Kolkata daily risk baselines, and quantitative research history in SQLite (default) and PostgreSQL 16 (migration head: `0006_phase4g1b_daily_risk_sessions`).
 
 ## Financial & Timestamp Type Conventions
 
@@ -76,6 +76,15 @@ This document describes the active 17-table Phase 4G-1A schema supporting paper-
 17. **`research_runs`** *(Phase 4F)*
     - Persisted quantitative research outputs across `run_type IN ('scanner', 'backtest', 'walk_forward', 'comparison')`.
     - Tracks `strategy_code`, `strategy_category`, `universe_mode`, `symbols_json`, `benchmark_symbol`, `timeframe`, `[start_date, end_date]`, `initial_cash` (`Numeric(18, 2)`), `fee_bps` & `slippage_bps` (`Numeric(10, 4)`), `parameters_json`, `sample_sufficiency`, headline performance columns (`total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe_ratio`, `sortino_ratio`, `win_rate_pct`, `profit_factor`, `trade_count`), and `summary_json` payload.
+18. **`daily_risk_sessions`** *(Phase 4G-1B)*
+    - FK: `account_id -> accounts.id`
+    - Unique: `(account_id, session_date)` (`uq_drs_account_session_date`), Index: `ix_drs_account_date`.
+    - Tracks `session_date` (`Date`), `session_timezone` (`Asia/Kolkata`), `is_trading_day` (`0|1`), `session_start_equity`, `session_start_cash`, `current_equity`, `peak_equity_snapshot`, `realized_pnl`, `unrealized_pnl`, `trading_costs`, `daily_net_pnl`, `daily_loss`, `daily_loss_limit`, `daily_drawdown_pct`, `cumulative_drawdown_pct`, `risk_status` (`within_limits`, `daily_loss_breached`, `max_drawdown_breached`, `kill_switch_engaged`), `orders_count`, `initialized_at`, and `last_calculated_at`.
+    - Constraints enforce positive `session_start_equity` / `peak_equity_snapshot` / `daily_loss_limit` and non-negative cash/costs/loss/drawdown/orders.
+19. **`daily_risk_position_baselines`** *(Phase 4G-1B)*
+    - FKs: `session_id -> daily_risk_sessions.id`, `position_id -> positions.id`, `instrument_id -> instruments.id`.
+    - Unique: `(session_id, position_id)` (`uq_drpb_session_position`).
+    - Snapshots each carried-forward open position's opening session quantity (`start_quantity`), pre-session reference price (`start_mark_price`), and opening market value (`start_market_value`) so subsequent intraday partial/full sells and mark-to-market valuations compute exact daily P&L without double-counting prior-session profit or corporate-action split adjustments.
 
 ---
 

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session, require_api_auth
 from app.api.schemas import (
+    DailyRiskSessionResponse,
     RiskDecisionResponse,
     RiskEvaluateRequest,
     RiskEvaluationResponse,
@@ -17,6 +18,8 @@ from app.risk.engine import RiskLimits
 from app.services import (
     evaluate_entry_risk_for_account,
     get_account_with_limits,
+    get_current_daily_risk_session,
+    list_daily_risk_sessions,
     update_risk_limits,
 )
 
@@ -91,3 +94,27 @@ def evaluate_risk(
         stop_price=approval.stop_price,
         risk_budget=approval.risk_budget,
     )
+
+
+@router.get("/session/{account_id}", response_model=DailyRiskSessionResponse)
+def get_daily_risk_session(
+    account_id: str,
+    initialize_if_missing: bool = Query(default=True),
+    session: Session = Depends(get_db_session),
+) -> DailyRiskSessionResponse:
+    row = get_current_daily_risk_session(
+        session,
+        account_id=account_id,
+        initialize_if_missing=initialize_if_missing,
+    )
+    return DailyRiskSessionResponse.model_validate(row)
+
+
+@router.get("/sessions/{account_id}", response_model=list[DailyRiskSessionResponse])
+def get_daily_risk_history(
+    account_id: str,
+    limit: int = Query(default=30, ge=1, le=365),
+    session: Session = Depends(get_db_session),
+) -> list[DailyRiskSessionResponse]:
+    rows = list_daily_risk_sessions(session, account_id=account_id, limit=limit)
+    return [DailyRiskSessionResponse.model_validate(row) for row in rows]

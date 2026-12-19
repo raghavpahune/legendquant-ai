@@ -16,9 +16,10 @@ separately configurable EXPERIMENTAL filters and are NOT claimed to reproduce
 Minervini's full subjective discretionary chart pattern analysis.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from app.core.money import price, to_decimal
 from app.market_data.bars import Bar
@@ -30,13 +31,19 @@ from app.strategies.framework import (
     StrategyMetadata,
 )
 from app.strategies.indicators import (
+    align_benchmark_date_indices,
     average_percentage_range,
+    average_percentage_range_series,
     highest_high_prior,
+    highest_high_prior_series,
     rolling_high,
+    rolling_high_series,
     rolling_low,
+    rolling_low_series,
     simple_moving_average,
     simple_moving_average_series,
     weighted_relative_strength_return,
+    weighted_relative_strength_return_series,
 )
 
 STRATEGY_CODE = "minervini"
@@ -205,6 +212,110 @@ class MinerviniTrendTemplateStrategy(BaseStrategy):
             live_trading_enabled=False,
         )
 
+    def precompute_series(
+        self,
+        bars: Sequence[Bar],
+        benchmark_bars: Sequence[Bar] = (),
+        *,
+        precomputed_benchmark: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Decimal | int | str | None]]:
+        p = self._params
+        n = len(bars)
+        closes = [b.close for b in bars]
+        highs = [b.high for b in bars]
+        lows = [b.low for b in bars]
+
+        sma_50_s = simple_moving_average_series(closes, p.sma_short_period)
+        sma_150_s = simple_moving_average_series(closes, p.sma_mid_period)
+        sma_200_s = simple_moving_average_series(closes, p.sma_long_period)
+        low_52w_s = rolling_low_series(lows, p.rolling_52w_period)
+        high_52w_s = rolling_high_series(highs, p.rolling_52w_period)
+        swing_low_s = rolling_low_series(lows, p.swing_low_lookback)
+        asset_rs_s = weighted_relative_strength_return_series(closes)
+
+        bench_wrs_s: list[Decimal | None] = []
+        bench_idx_map: list[int] = [-1] * n
+        if benchmark_bars:
+            if precomputed_benchmark is not None and "wrs" in precomputed_benchmark:
+                bench_wrs_s = list(precomputed_benchmark["wrs"])
+            else:
+                bench_wrs_s = weighted_relative_strength_return_series(
+                    [b.close for b in benchmark_bars]
+                )
+            bench_idx_map = align_benchmark_date_indices(bars, benchmark_bars)
+
+        vcp_recent_s = (
+            average_percentage_range_series(bars, p.vcp_recent_window)
+            if p.enable_vcp_filter
+            else []
+        )
+        vcp_prior_s = (
+            average_percentage_range_series(bars, p.vcp_prior_window)
+            if p.enable_vcp_filter
+            else []
+        )
+        pivot_high_s = (
+            highest_high_prior_series(bars, p.breakout_pivot_lookback)
+            if p.enable_breakout_filter
+            else []
+        )
+        vol_sma_s = (
+            simple_moving_average_series([Decimal(b.volume) for b in bars], p.breakout_volume_period)
+            if p.enable_breakout_filter
+            else []
+        )
+
+        q4 = Decimal("0.0001")
+        q2 = Decimal("0.01")
+        req = self.metadata.required_bars
+        out: list[dict[str, Decimal | int | str | None]] = [{} for _ in range(n)]
+        for i in range(req - 1, n):
+            sma50 = sma_50_s[i]
+            sma150 = sma_150_s[i]
+            sma200 = sma_200_s[i]
+            sma200_prev = sma_200_s[i - p.sma_long_trend_lookback] if i >= p.sma_long_trend_lookback else None
+            l52 = low_52w_s[i]
+            h52 = high_52w_s[i]
+            sw = swing_low_s[i]
+            a_rs = asset_rs_s[i]
+            b_i = bench_idx_map[i]
+            b_rs = bench_wrs_s[b_i] if b_i >= 0 else None
+            excess = (a_rs - b_rs).quantize(q4) if a_rs is not None and b_rs is not None else None
+
+            rec_rng = vcp_recent_s[i] if p.enable_vcp_filter else None
+            pri_idx = i - p.vcp_recent_window
+            pri_rng = (
+                vcp_prior_s[pri_idx]
+                if p.enable_vcp_filter and i + 1 >= p.vcp_recent_window + p.vcp_prior_window and pri_idx >= 0
+                else None
+            )
+            piv = pivot_high_s[i] if p.enable_breakout_filter else None
+            avg_bv = (
+                vol_sma_s[i - 1]
+                if p.enable_breakout_filter and i >= p.breakout_volume_period
+                else None
+            )
+            out[i] = {
+                "close": closes[i],
+                "sma_50": price(sma50) if sma50 is not None else None,
+                "sma_150": price(sma150) if sma150 is not None else None,
+                "sma_200": price(sma200) if sma200 is not None else None,
+                "sma_200_prev": price(sma200_prev) if sma200_prev is not None else None,
+                "low_52w": price(l52) if l52 is not None else None,
+                "high_52w": price(h52) if h52 is not None else None,
+                "swing_low": price(sw) if sw is not None else None,
+                "asset_weighted_return": a_rs.quantize(q4) if a_rs is not None else None,
+                "benchmark_weighted_return": b_rs.quantize(q4) if b_rs is not None else None,
+                "benchmark_excess_return": excess,
+                "universe_rs_rank": None,
+                "rs_mode": "benchmark_excess_return" if excess is not None else "unavailable",
+                "vcp_recent_range": rec_rng.quantize(q4) if rec_rng is not None else None,
+                "vcp_prior_range": pri_rng.quantize(q4) if pri_rng is not None else None,
+                "breakout_pivot_high": price(piv) if piv is not None else None,
+                "breakout_avg_volume": avg_bv.quantize(q2) if avg_bv is not None else None,
+            }
+        return out
+
     def compute_indicators(
         self,
         bars: Sequence[Bar],
@@ -212,27 +323,33 @@ class MinerviniTrendTemplateStrategy(BaseStrategy):
         eval_input: StrategyEvaluationInput,
     ) -> dict[str, Decimal | int | str | None]:
         p = self._params
-        closes = [b.close for b in bars]
-        highs = [b.high for b in bars]
-        lows = [b.low for b in bars]
+        ma_window = max(p.sma_short_period, p.sma_mid_period, p.sma_long_period + p.sma_long_trend_lookback)
+        closes_tail = [b.close for b in bars[-ma_window:]]
+        lows_52w = [b.low for b in bars[-p.rolling_52w_period :]]
+        highs_52w = [b.high for b in bars[-p.rolling_52w_period :]]
+        lows_swing = [b.low for b in bars[-p.swing_low_lookback :]]
 
-        sma_50 = simple_moving_average(closes, p.sma_short_period)
-        sma_150 = simple_moving_average(closes, p.sma_mid_period)
+        sma_50 = simple_moving_average(closes_tail, p.sma_short_period)
+        sma_150 = simple_moving_average(closes_tail, p.sma_mid_period)
         sma_200_series = simple_moving_average_series(
-            closes[-(p.sma_long_period + p.sma_long_trend_lookback) :],
+            closes_tail[-(p.sma_long_period + p.sma_long_trend_lookback) :],
             p.sma_long_period,
         )
         sma_200 = sma_200_series[-1]
         sma_200_prev = sma_200_series[-(p.sma_long_trend_lookback + 1)]
 
-        low_52w = rolling_low(lows, p.rolling_52w_period)
-        high_52w = rolling_high(highs, p.rolling_52w_period)
-        swing_low = rolling_low(lows, p.swing_low_lookback)
+        low_52w = rolling_low(lows_52w, p.rolling_52w_period)
+        high_52w = rolling_high(highs_52w, p.rolling_52w_period)
+        swing_low = rolling_low(lows_swing, p.swing_low_lookback)
 
-        asset_rs_ret = weighted_relative_strength_return(closes)
+        asset_rs_ret = (
+            weighted_relative_strength_return([b.close for b in bars[-252:]])
+            if len(bars) >= 252
+            else None
+        )
         bench_rs_ret = (
-            weighted_relative_strength_return([b.close for b in benchmark_bars])
-            if benchmark_bars
+            weighted_relative_strength_return([b.close for b in benchmark_bars[-252:]])
+            if len(benchmark_bars) >= 252
             else None
         )
         bench_excess = (

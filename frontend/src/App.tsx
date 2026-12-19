@@ -27,6 +27,7 @@ import type {
   AuditLogItem,
   BacktestRunResult,
   Candle,
+  DailyRiskSession,
   HealthDetailsResponse,
   HealthResponse,
   HistoricalIngestPayload,
@@ -95,6 +96,8 @@ export function App({
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
   const [riskLimits, setRiskLimits] = useState<RiskLimit | null>(null);
   const [riskDecisions, setRiskDecisions] = useState<RiskDecision[]>([]);
+  const [dailyRiskSession, setDailyRiskSession] = useState<DailyRiskSession | null>(null);
+  const [dailyRiskSessions, setDailyRiskSessions] = useState<DailyRiskSession[]>([]);
   const [positions, setPositions] = useState<PositionItem[]>([]);
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [journal, setJournal] = useState<JournalEntry[]>([]);
@@ -169,12 +172,14 @@ export function App({
         setPortfolio(null);
         setRiskLimits(null);
         setRiskDecisions([]);
+        setDailyRiskSession(null);
+        setDailyRiskSessions([]);
         setPositions([]);
         setOrders([]);
         setJournal([]);
         return;
       }
-      const [port, lim, decs, pos, ord, jrn, aud] = await Promise.all([
+      const [port, lim, decs, pos, ord, jrn, aud, drSession, drHistory] = await Promise.all([
         client.getPortfolio(accountId),
         client.getRiskLimits(accountId),
         client.listRiskDecisions(accountId),
@@ -182,6 +187,12 @@ export function App({
         client.listOrders(accountId),
         client.listJournal(accountId),
         client.listAuditLogs(accountId),
+        typeof client.getDailyRiskSession === 'function'
+          ? client.getDailyRiskSession(accountId)
+          : Promise.resolve(null),
+        typeof client.listDailyRiskSessions === 'function'
+          ? client.listDailyRiskSessions(accountId)
+          : Promise.resolve([]),
       ]);
       setPortfolio(port);
       setRiskLimits(lim);
@@ -190,6 +201,8 @@ export function App({
       setOrders(ord);
       setJournal(jrn);
       setAudits(aud);
+      setDailyRiskSession(drSession);
+      setDailyRiskSessions(drHistory);
     },
     [client],
   );
@@ -600,8 +613,16 @@ export function App({
         <RiskManagementPage
           accountId={selectedAccountId}
           riskLimits={riskLimits}
+          dailySession={dailyRiskSession}
+          sessionHistory={dailyRiskSessions}
           decisions={riskDecisions}
           busy={busy}
+          onRefreshDailyRisk={async () => {
+            await runAction(
+              () => refreshAccountScoped(selectedAccountId),
+              'Refreshed daily risk session baseline.',
+            );
+          }}
           onSaveLimits={async (payload) => {
             await runAction(async () => {
               const updated = await client.updateRiskLimits(selectedAccountId, payload);
