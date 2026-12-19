@@ -171,4 +171,45 @@ describe('LegendQuantClient', () => {
     expect(seen[4].url).toBe('http://127.0.0.1:8000/api/v1/instruments/inst-tcs/corporate-actions');
     vi.unstubAllGlobals();
   });
+
+  it('calls Phase 4F Research Engine endpoints with bearer auth and exact payloads', async () => {
+    const seen: Array<{ url: string; method: string; auth?: string; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = (init?.headers as Record<string, string>) ?? {};
+        seen.push({
+          url,
+          method: init?.method ?? 'GET',
+          auth: headers.Authorization,
+          body: init?.body ? String(init.body) : undefined,
+        });
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const client = new LegendQuantClient('http://127.0.0.1:8000', 'rf-token');
+    await client.listResearchStrategies();
+    await client.runMultiStockScan({ provenance_mode: 'real_only', trend_condition: 'stage2', sort_by: 'score' });
+    await client.runResearchBacktest({ strategy_code: 'quant_momentum', include_sample: false });
+    await client.runWalkForward({ strategy_code: 'minervini', n_splits: 3, embargo_bars: 1 });
+    await client.compareStrategies({ strategy_codes: ['quant_momentum', 'weinstein'] });
+    await client.listResearchRuns({ run_type: 'backtest', limit: 20 });
+    await client.getResearchRunDetail('run-123');
+
+    expect(seen).toHaveLength(7);
+    expect(seen.every((s) => s.auth === 'Bearer rf-token')).toBe(true);
+    expect(seen[0].url).toBe('http://127.0.0.1:8000/api/v1/research/strategies');
+    expect(seen[1].url).toBe('http://127.0.0.1:8000/api/v1/research/scanner');
+    expect(seen[1].method).toBe('POST');
+    expect(JSON.parse(seen[1].body ?? '{}')).toMatchObject({ provenance_mode: 'real_only', trend_condition: 'stage2' });
+    expect(seen[2].url).toBe('http://127.0.0.1:8000/api/v1/research/backtest');
+    expect(seen[3].url).toBe('http://127.0.0.1:8000/api/v1/research/walk-forward');
+    expect(JSON.parse(seen[3].body ?? '{}')).toMatchObject({ strategy_code: 'minervini', n_splits: 3, embargo_bars: 1 });
+    expect(seen[4].url).toBe('http://127.0.0.1:8000/api/v1/research/compare');
+    expect(seen[5].url).toBe('http://127.0.0.1:8000/api/v1/research/runs?run_type=backtest&limit=20');
+    expect(seen[6].url).toBe('http://127.0.0.1:8000/api/v1/research/runs/run-123');
+    vi.unstubAllGlobals();
+  });
 });

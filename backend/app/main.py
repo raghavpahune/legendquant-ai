@@ -20,6 +20,7 @@ from app.api.routers import (
     orders,
     portfolio,
     positions,
+    research,
     risk,
     signals,
     strategies,
@@ -185,6 +186,7 @@ def create_app(
         portfolio.router,
         journal.router,
         backtests.router,
+        research.router,
     ):
         app.include_router(router)
 

@@ -103,6 +103,9 @@ class SampleSmaVolumeStrategy(BaseStrategy):
                 "Synthetic fixture baseline only; not based on published institutional research.",
                 "Short 10-bar window creates frequent whipsaws in range-bound markets.",
             ),
+            research_category="Volume-Based",
+            required_indicators=(f"SMA({self._period})", f"Volume SMA({self._period})"),
+            risk_rules_summary=f"Fixed {self._stop_fraction:.1%} stop below entry; exit on close below SMA({self._period}).",
         )
 
     def compute_indicators(

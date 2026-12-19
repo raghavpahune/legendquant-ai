@@ -49,6 +49,7 @@ def register_instrument(
         sector=payload.sector,
         isin=payload.isin,
         lot_size=payload.lot_size,
+        market_cap=payload.market_cap,
     )
     return InstrumentResponse.model_validate(inst)
 

@@ -80,6 +80,7 @@ class Instrument(Base):
         UniqueConstraint("symbol", "exchange", name="uq_instrument_symbol_exchange"),
         CheckConstraint("is_sample IN (0, 1)", name="ck_instruments_is_sample"),
         CheckConstraint("lot_size >= 1", name="ck_instruments_lot_size_pos"),
+        CheckConstraint("market_cap IS NULL OR market_cap >= 0", name="ck_instruments_market_cap_nonneg"),
         CheckConstraint(
             "provenance IN ('synthetic_sample', 'historical_import', 'broker_feed')",
             name="ck_instruments_provenance",
@@ -96,6 +97,7 @@ class Instrument(Base):
     sector: Mapped[str | None] = mapped_column(String(100), nullable=True)
     isin: Mapped[str | None] = mapped_column(String(20), nullable=True)
     lot_size: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    market_cap: Mapped[Decimal | None] = mapped_column(MONEY_NUMERIC, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
 
@@ -486,4 +488,46 @@ class AuditLog(Base):
     actor: Mapped[str] = mapped_column(String(64), nullable=False)
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     detail: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class ResearchRun(Base):
+    __tablename__ = "research_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "run_type IN ('scanner', 'backtest', 'walk_forward', 'comparison')",
+            name="ck_research_runs_type",
+        ),
+        CheckConstraint("status IN ('completed', 'failed')", name="ck_research_runs_status"),
+        CheckConstraint("initial_cash > 0", name="ck_research_runs_initial_cash_pos"),
+        CheckConstraint("fee_bps >= 0 AND slippage_bps >= 0", name="ck_research_runs_costs_nonneg"),
+        CheckConstraint("trade_count >= 0", name="ck_research_runs_trade_count_nonneg"),
+        Index("ix_research_runs_type_created", "run_type", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    run_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    strategy_code: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    strategy_category: Mapped[str] = mapped_column(String(48), nullable=False, default="")
+    universe_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="real_only")
+    symbols_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    benchmark_symbol: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1d")
+    start_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    end_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    initial_cash: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False, default=Decimal("1000000.00"))
+    fee_bps: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False, default=Decimal("5.0000"))
+    slippage_bps: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False, default=Decimal("5.0000"))
+    parameters_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="completed")
+    sample_sufficiency: Mapped[str] = mapped_column(String(32), nullable=False, default="SUFFICIENT")
+    total_return_pct: Mapped[Decimal | None] = mapped_column(MONEY_NUMERIC, nullable=True)
+    cagr_pct: Mapped[Decimal | None] = mapped_column(MONEY_NUMERIC, nullable=True)
+    max_drawdown_pct: Mapped[Decimal | None] = mapped_column(MONEY_NUMERIC, nullable=True)
+    sharpe_ratio: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    sortino_ratio: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    win_rate_pct: Mapped[Decimal | None] = mapped_column(MONEY_NUMERIC, nullable=True)
+    profit_factor: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    trade_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    summary_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)

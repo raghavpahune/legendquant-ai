@@ -6,7 +6,7 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
 
 ---
 
-## Current Repository Status (Phase 4E)
+## Current Repository Status (Phase 4F)
 
 - **Implemented & Verified:**
   - Decimal financial math (`backend/app/core/money.py`) rejecting binary floats, `NaN`, `Infinity`, and negative prices/fees.
@@ -15,21 +15,22 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
     - OHLCV/timestamp quality validation (`quality.py`), frozen synthetic sample loader (`sample.py`), exchange calendar (`calendar.py`), `Asia/Kolkata` timestamp normalization, NSE/BSE symbol normalization, and holiday-aware session validation.
     - `LicensedCsvMarketDataProvider` (local historical & Bhavcopy CSV import with path-traversal protection and `sample_file` isolation) and deterministic `MockMarketDataProvider`.
     - Resilient rate-limited broker adapters (`KiteConnectProvider`, `UpstoxProvider` v3, `AngelOneSmartApiProvider`) failing closed when credentials are omitted.
-    - Persistent instrument symbol mappings, corporate actions, and provider ingestion audit logs (`0003_phase4d_market_data_providers`).
-  - Causal Strategy Framework (`backend/app/strategies/framework.py`, `registry.py`), extended `Decimal` indicators & Mansfield RS (`indicators.py`), experimental `sample_sma_volume` baseline (`sample_sma.py`), and three implemented research strategies:
-    - `minervini`: Mark Minervini Trend Template (`backend/app/strategies/legends/minervini.py`)
-    - `oneil`: William O'Neil CAN SLIM (`backend/app/strategies/legends/oneil.py`)
-    - `weinstein`: Stan Weinstein Stage Analysis (`backend/app/strategies/legends/weinstein.py`)
+    - Persistent instrument symbol mappings, corporate actions, nullable `market_cap`, and provider ingestion audit logs (`0004_phase4f_research_engine`).
+  - Multi-Stock Intelligence & Quantitative Research Engine (`backend/app/research/`, `docs/RESEARCH_ENGINE.md`):
+    - Multi-stock NSE/BSE scanner with transparent 0–100 scoring, explicit provenance filtering (`real_only` default), RSI(14), ATR(14), SMA 20/50/150/200, Relative Volume, RS Rank, breakout/pullback flags, and non-fabricated `market_cap`.
+    - Categorized Strategy Research Library across all 7 categories (`Momentum`, `Trend Following`, `Mean Reversion`, `Breakout`, `Volume-Based`, `Fundamental`, `Multi-Factor`).
+    - Causal multi-stock historical backtester, transaction-cost & slippage modeling, benchmark excess return, market-regime breakdown, chronological walk-forward validation with embargo gaps, side-by-side strategy comparison, sample-sufficiency suppression guards (`<90d` CAGR, `<30` observations Sharpe/Sortino), and persisted `research_runs` history (`16` DB tables at `0004_phase4f_research_engine`).
+  - Causal Strategy Framework (`backend/app/strategies/framework.py`, `registry.py`), extended `Decimal` indicators & Mansfield RS (`indicators.py`), experimental `sample_sma_volume` baseline (`sample_sma.py`), and three implemented investor strategies (`minervini`, `oneil`, `weinstein`) plus research rules (`quant_momentum`, `quant_mean_reversion`, `quant_multifactor`).
   - Risk engine (`backend/app/risk/engine.py`) with persistent high-water-mark drawdown, `Asia/Kolkata` daily-loss tracking, parameter validation, and separated bar/signal/order deduplication.
   - Paper-trading simulator (`backend/app/execution/paper/simulator.py`) with symmetric buy/sell liquidity participation limits, partial fills/exits, open-position & order/cost accounting, conservative intrabar stop-before-target ambiguity handling, and same-bar re-entry prevention.
   - Hardened SQLAlchemy models (`backend/app/models/tables.py`) using `Numeric` precision, `UTCDateTime`, paper-only check constraints, and account-scoped uniqueness (`docs/DATABASE_SCHEMA.md`).
   - Alembic migration system (`alembic.ini`, `backend/alembic/`, `docs/DATABASE_MIGRATIONS.md`) supporting SQLite batch migrations and PostgreSQL compatibility.
   - Atomic database persistence services (`backend/app/services/`, `docs/PERSISTENCE_ARCHITECTURE.md`) connecting sample data -> validation -> strategy -> risk -> orders -> executions -> positions -> trade journal -> audit logs.
   - FastAPI backend (`backend/app/main.py`, `backend/app/api/`) with fail-closed Bearer token auth (`503` when unset, `401` on invalid), sliding-window rate limiting, strict CORS allowlist, security headers, and sanitized error responses.
-  - React + Vite + TypeScript frontend (`frontend/`) with all 12 views connected to FastAPI endpoints, full application-wide Light Mode & Dark Mode (system preference + persisted override across refreshes), Historical Data Manager, Provider Health Dashboard, Data Coverage & Quality Audit, and complete paper-trading workflow.
+  - React + Vite + TypeScript frontend (`frontend/`) with all 13 views connected to FastAPI endpoints, full application-wide Light Mode & Dark Mode (system preference + persisted override across refreshes), Multi-Stock Scanner + Stock Research Detail, Categorized Strategy Library, Quantitative Research Engine (`Backtest & Performance Analytics`, `Strategy Comparison`, `Walk-Forward Validation`, `Research History`), Historical Data Manager, Provider Health Dashboard, Data Coverage & Quality Audit, and complete paper-trading workflow.
   - Automated backend `pytest` suite (`backend/tests/`), frontend Vitest suite (`frontend/src/test/`), and Chrome Playwright E2E workflow (`frontend/e2e/test_browser_workflow.py`).
 - **Planned for Future Phases (Not Yet Implemented):**
-  - Multi-stock portfolio scanner & advanced walk-forward backtester (Phases 4F+)
+  - `₹10` lakh daily capital deployment experiments & scheduled paper-desk automation (Phase 4G+)
   - Remaining 16 strategy research modules in `strategies/legends/`
   - Machine-learning / reinforcement-learning workflows
   - Live trading remains strictly disabled (`live_order_routing_enabled() == False`, `is_paper = 1`).
@@ -121,6 +122,7 @@ For schema, migration, transaction, and strategy documentation see:
 - [`docs/DATABASE_MIGRATIONS.md`](docs/DATABASE_MIGRATIONS.md)
 - [`docs/PERSISTENCE_ARCHITECTURE.md`](docs/PERSISTENCE_ARCHITECTURE.md)
 - [`docs/MARKET_DATA_PROVIDERS.md`](docs/MARKET_DATA_PROVIDERS.md)
+- [`docs/RESEARCH_ENGINE.md`](docs/RESEARCH_ENGINE.md)
 - [`docs/STRATEGY_FRAMEWORK.md`](docs/STRATEGY_FRAMEWORK.md)
 - [`docs/strategies/MINERVINI_TREND_TEMPLATE.md`](docs/strategies/MINERVINI_TREND_TEMPLATE.md)
 - [`docs/strategies/ONEIL_CAN_SLIM.md`](docs/strategies/ONEIL_CAN_SLIM.md)

@@ -208,3 +208,80 @@ def mansfield_relative_strength(
     latest_ratio = window[-1]
     mrs = ((latest_ratio / ma) - Decimal("1")) * Decimal("100")
     return mrs.quantize(Decimal("0.01")), latest_ratio.quantize(Decimal("0.0001"))
+
+
+def rsi_wilder(values: Sequence[Decimal], period: int = 14) -> Decimal | None:
+    """Compute causal Wilder Relative Strength Index in [0, 100] over exact Decimals."""
+    if period <= 0 or len(values) < period + 1:
+        return None
+    cleaned = _as_decimal_series(values, name="rsi_close")
+    gains: list[Decimal] = []
+    losses: list[Decimal] = []
+    for idx in range(1, period + 1):
+        diff = cleaned[idx] - cleaned[idx - 1]
+        gains.append(diff if diff > Decimal("0") else Decimal("0"))
+        losses.append(-diff if diff < Decimal("0") else Decimal("0"))
+
+    period_d = Decimal(period)
+    avg_gain = sum(gains, Decimal("0")) / period_d
+    avg_loss = sum(losses, Decimal("0")) / period_d
+    one_minus_alpha = Decimal(period - 1)
+
+    for idx in range(period + 1, len(cleaned)):
+        diff = cleaned[idx] - cleaned[idx - 1]
+        gain = diff if diff > Decimal("0") else Decimal("0")
+        loss = -diff if diff < Decimal("0") else Decimal("0")
+        avg_gain = ((avg_gain * one_minus_alpha) + gain) / period_d
+        avg_loss = ((avg_loss * one_minus_alpha) + loss) / period_d
+
+    if avg_loss == Decimal("0"):
+        return Decimal("100.00") if avg_gain > Decimal("0") else Decimal("50.00")
+    rs = avg_gain / avg_loss
+    rsi = Decimal("100") - (Decimal("100") / (Decimal("1") + rs))
+    return rsi.quantize(Decimal("0.01"))
+
+
+def atr_decimal(bars: Sequence[Bar], period: int = 14) -> Decimal | None:
+    """Compute Average True Range over the trailing `period` bars cleanly without floats."""
+    if period <= 0 or len(bars) < period + 1:
+        return None
+    window = bars[-(period + 1) :]
+    true_ranges: list[Decimal] = []
+    for idx in range(1, len(window)):
+        high_d = to_decimal(window[idx].high, name="atr_high")
+        low_d = to_decimal(window[idx].low, name="atr_low")
+        prev_close_d = to_decimal(window[idx - 1].close, name="atr_prev_close")
+        tr = max(
+            high_d - low_d,
+            abs(high_d - prev_close_d),
+            abs(low_d - prev_close_d),
+        )
+        true_ranges.append(tr)
+    return (sum(true_ranges, Decimal("0")) / Decimal(period)).quantize(Decimal("0.0001"))
+
+
+def bollinger_zscore(values: Sequence[Decimal], period: int = 20) -> Decimal | None:
+    """Compute causal population Z-score `(close - SMA) / std` over trailing `period` closes."""
+    if period <= 1 or len(values) < period:
+        return None
+    window = _as_decimal_series(values[-period:], name="bb_close")
+    mean = sum(window, Decimal("0")) / Decimal(period)
+    variance = sum(((x - mean) ** 2 for x in window), Decimal("0")) / Decimal(period)
+    if variance <= Decimal("0"):
+        return None
+    std = variance.sqrt()
+    if std <= Decimal("0"):
+        return None
+    z = (window[-1] - mean) / std
+    return z.quantize(Decimal("0.0001"))
+
+
+def relative_volume(bars: Sequence[Bar], period: int = 20) -> Decimal | None:
+    """Compute `current_volume / avg(prior period volumes)` without including current volume in base."""
+    if period <= 0 or len(bars) < period + 1:
+        return None
+    prior_vols = [Decimal(b.volume) for b in bars[-(period + 1) : -1]]
+    avg_vol = sum(prior_vols, Decimal("0")) / Decimal(period)
+    if avg_vol <= Decimal("0"):
+        return None
+    return (Decimal(bars[-1].volume) / avg_vol).quantize(Decimal("0.0001"))

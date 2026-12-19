@@ -1,9 +1,20 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { LegendQuantClient } from '../api/client';
 import { THEME_STORAGE_KEY } from '../theme';
-import type { IngestionLogItem, InstrumentCoverageItem, ProviderStatusItem } from '../types';
+import type {
+  IngestionLogItem,
+  InstrumentCoverageItem,
+  MultiStockScanSummary,
+  ProviderStatusItem,
+  ResearchBacktestResult,
+  ResearchRunDetail,
+  ResearchRunSummary,
+  ResearchStrategyItem,
+  StrategyComparisonResult,
+  WalkForwardResult,
+} from '../types';
 
 const SAMPLE_PROVIDERS: ProviderStatusItem[] = [
   {
@@ -156,6 +167,242 @@ const SAMPLE_LOGS: IngestionLogItem[] = [
   },
 ];
 
+const SAMPLE_RESEARCH_STRATEGIES: ResearchStrategyItem[] = [
+  {
+    code: 'quant_momentum',
+    name: 'Cross-Horizon Momentum (63d + RSI)',
+    version: '1.0.0',
+    research_category: 'Momentum',
+    origin: 'LegendQuant Quantitative Research Rule',
+    classification: 'RESEARCH_IMPLEMENTED',
+    status: 'IMPLEMENTED',
+    required_bars: 70,
+    required_indicators: ['ROC(63)', 'SMA(50)', 'RSI(14)'],
+    published_methodology: 'Dual trend-and-momentum continuation filter.',
+    algorithmic_interpretation: 'Close > SMA(50), ROC(63) > 0, RSI(14) >= 52.',
+    required_data: ['Minimum 70 chronological daily OHLCV bars'],
+    configurable_parameters: { roc_period: { default: '63', range: '20-126' } },
+    entry_conditions_summary: 'Close > SMA(50) and ROC(63) > 0% and RSI(14) >= 52.',
+    exit_conditions_summary: 'Close < SMA(50) or RSI(14) < 42 or stop.',
+    risk_rules_summary: 'Swing-low stop capped at 8%.',
+    stop_loss_logic: 'Hard 8% protective stop',
+    risk_profile: 'Moderate trend-following.',
+    known_limitations: ['Whipsaws in range-bound markets.'],
+    live_trading_enabled: false,
+    latest_run_id: 'run-bt-1',
+    latest_total_return_pct: '8.45',
+    latest_sharpe_ratio: '1.420',
+    latest_max_drawdown_pct: '3.10',
+    latest_trade_count: 4,
+    latest_sample_sufficiency: 'INSUFFICIENT_TRADES',
+    latest_evaluated_at: '2026-12-19T14:10:00Z',
+  },
+  {
+    code: 'minervini',
+    name: 'Mark Minervini — Trend Template',
+    version: '1.0.0',
+    research_category: 'Trend Following',
+    origin: 'Mark Minervini',
+    classification: 'LEGENDARY_IMPLEMENTED',
+    status: 'IMPLEMENTED',
+    required_bars: 252,
+    required_indicators: ['SMA(50)', 'SMA(150)', 'SMA(200)', '52w High/Low'],
+    published_methodology: 'Stage-2 aligned trend template.',
+    algorithmic_interpretation: 'Price > 50/150/200 SMA, 200 SMA rising, near 52w high.',
+    required_data: ['252 daily bars + benchmark'],
+    configurable_parameters: {},
+    entry_conditions_summary: 'All 9 Trend Template criteria true.',
+    exit_conditions_summary: 'Close < SMA(50) or stop hit.',
+    risk_rules_summary: '1R stop below base.',
+    stop_loss_logic: '8% cap',
+    risk_profile: 'Momentum swing',
+    known_limitations: ['Requires 252+ daily bars.'],
+    live_trading_enabled: false,
+    latest_run_id: null,
+    latest_total_return_pct: null,
+    latest_sharpe_ratio: null,
+    latest_max_drawdown_pct: null,
+    latest_trade_count: null,
+    latest_sample_sufficiency: null,
+    latest_evaluated_at: null,
+  },
+  {
+    code: 'quant_mean_reversion',
+    name: 'Uptrend Pullback Mean Reversion (RSI + Z-Score)',
+    version: '1.0.0',
+    research_category: 'Mean Reversion',
+    origin: 'LegendQuant Quantitative Research Rule',
+    classification: 'RESEARCH_IMPLEMENTED',
+    status: 'IMPLEMENTED',
+    required_bars: 200,
+    required_indicators: ['SMA(200)', 'SMA(20)', 'RSI(14)', 'Bollinger Z(20)'],
+    published_methodology: 'Pullback entry above 200-SMA.',
+    algorithmic_interpretation: 'Close > SMA(200) and RSI <= 40 or Z <= -1.10.',
+    required_data: ['200 daily bars'],
+    configurable_parameters: {},
+    entry_conditions_summary: 'Close > SMA(200) and oversold RSI/Z.',
+    exit_conditions_summary: 'Mean reversion to SMA(20) or close < SMA(200).',
+    risk_rules_summary: 'Hard 6% pullback failure stop.',
+    stop_loss_logic: '6% stop',
+    risk_profile: 'Counter-trend inside uptrend',
+    known_limitations: ['Fails in sudden trend reversals.'],
+    live_trading_enabled: false,
+    latest_run_id: null,
+    latest_total_return_pct: null,
+    latest_sharpe_ratio: null,
+    latest_max_drawdown_pct: null,
+    latest_trade_count: null,
+    latest_sample_sufficiency: null,
+    latest_evaluated_at: null,
+  },
+  {
+    code: 'weinstein',
+    name: 'Stan Weinstein — Stage Analysis',
+    version: '1.0.0',
+    research_category: 'Breakout',
+    origin: 'Stan Weinstein',
+    classification: 'LEGENDARY_IMPLEMENTED',
+    status: 'IMPLEMENTED',
+    required_bars: 210,
+    required_indicators: ['30w SMA proxy', 'Volume Ratio'],
+    published_methodology: 'Stage 1 base to Stage 2 volume breakout.',
+    algorithmic_interpretation: '30-week proxy MA rising + breakout on volume.',
+    required_data: ['210+ daily bars + benchmark'],
+    configurable_parameters: {},
+    entry_conditions_summary: 'Stage 2 breakout above base with volume.',
+    exit_conditions_summary: 'Break below 30w SMA.',
+    risk_rules_summary: 'Support stop below base.',
+    stop_loss_logic: 'Below prior swing low',
+    risk_profile: 'Position breakout',
+    known_limitations: ['Thinly traded stocks may gap past stop.'],
+    live_trading_enabled: false,
+    latest_run_id: null,
+    latest_total_return_pct: null,
+    latest_sharpe_ratio: null,
+    latest_max_drawdown_pct: null,
+    latest_trade_count: null,
+    latest_sample_sufficiency: null,
+    latest_evaluated_at: null,
+  },
+  {
+    code: 'oneil',
+    name: "William O'Neil — CAN SLIM",
+    version: '1.0.0',
+    research_category: 'Fundamental',
+    origin: "William J. O'Neil",
+    classification: 'LEGENDARY_IMPLEMENTED',
+    status: 'IMPLEMENTED',
+    required_bars: 252,
+    required_indicators: ['EPS/Sales Growth', 'RS Rank', 'SMA(50)', 'Volume'],
+    published_methodology: 'Fundamental + technical leader screen.',
+    algorithmic_interpretation: 'Fail-closed unless quarterly EPS/sales & institutional data supplied.',
+    required_data: ['Audited quarterly EPS/sales & OHLCV'],
+    configurable_parameters: {},
+    entry_conditions_summary: 'CAN SLIM fundamentals + base breakout.',
+    exit_conditions_summary: '7-8% stop or distribution breakdown.',
+    risk_rules_summary: '7.5% hard initial stop.',
+    stop_loss_logic: '7.5% stop',
+    risk_profile: 'Growth breakout',
+    known_limitations: ['Requires external quarterly fundamental feed.'],
+    live_trading_enabled: false,
+    latest_run_id: null,
+    latest_total_return_pct: null,
+    latest_sharpe_ratio: null,
+    latest_max_drawdown_pct: null,
+    latest_trade_count: null,
+    latest_sample_sufficiency: null,
+    latest_evaluated_at: null,
+  },
+  {
+    code: 'sample_sma_volume',
+    name: 'Sample SMA & Volume Cross',
+    version: '1.0.0',
+    research_category: 'Volume-Based',
+    origin: 'Baseline Prototype',
+    classification: 'BASELINE',
+    status: 'EXPERIMENTAL',
+    required_bars: 10,
+    required_indicators: ['SMA(10)', 'Volume(10)'],
+    published_methodology: 'Baseline sample signal.',
+    algorithmic_interpretation: 'Close > SMA(10) and volume expansion.',
+    required_data: ['10 OHLCV bars'],
+    configurable_parameters: {},
+    entry_conditions_summary: 'Close > SMA(10) on above-average volume.',
+    exit_conditions_summary: 'Close < SMA(10).',
+    risk_rules_summary: '2% baseline stop.',
+    stop_loss_logic: '2% stop',
+    risk_profile: 'Experimental baseline',
+    known_limitations: ['Not researched for multi-regime robustness.'],
+    live_trading_enabled: false,
+    latest_run_id: null,
+    latest_total_return_pct: null,
+    latest_sharpe_ratio: null,
+    latest_max_drawdown_pct: null,
+    latest_trade_count: null,
+    latest_sample_sufficiency: null,
+    latest_evaluated_at: null,
+  },
+  {
+    code: 'quant_multifactor',
+    name: 'Multi-Factor Composite (Trend + RS + Volume)',
+    version: '1.0.0',
+    research_category: 'Multi-Factor',
+    origin: 'LegendQuant Quantitative Research Rule',
+    classification: 'RESEARCH_IMPLEMENTED',
+    status: 'IMPLEMENTED',
+    required_bars: 200,
+    required_indicators: ['SMA(50)', 'SMA(200)', 'ROC(63)', 'RSI(14)', 'RelVol(20)'],
+    published_methodology: '0-100 causal composite score.',
+    algorithmic_interpretation: 'Requires score >= 75/100 across trend, momentum, volume & RS.',
+    required_data: ['200 daily bars'],
+    configurable_parameters: {},
+    entry_conditions_summary: 'Score >= 75/100 with Stage 2 alignment.',
+    exit_conditions_summary: 'Close < SMA(50) or stop.',
+    risk_rules_summary: '8% maximum protective stop.',
+    stop_loss_logic: '8% stop',
+    risk_profile: 'Balanced systematic factor',
+    known_limitations: ['Requires benchmark or multi-stock peers for RS component.'],
+    live_trading_enabled: false,
+    latest_run_id: null,
+    latest_total_return_pct: null,
+    latest_sharpe_ratio: null,
+    latest_max_drawdown_pct: null,
+    latest_trade_count: null,
+    latest_sample_sufficiency: null,
+    latest_evaluated_at: null,
+  },
+];
+
+const SAMPLE_RESEARCH_RUNS: ResearchRunSummary[] = [
+  {
+    id: 'run-bt-1',
+    run_type: 'backtest',
+    strategy_code: 'quant_momentum',
+    strategy_category: 'Momentum',
+    universe_mode: 'real_only',
+    symbols_json: '["TCS@NSE"]',
+    benchmark_symbol: 'NIFTY50@NSE',
+    timeframe: '1d',
+    start_date: '2024-01-01',
+    end_date: '2025-01-10',
+    initial_cash: '1000000.00',
+    fee_bps: '5',
+    slippage_bps: '5',
+    parameters_json: '{}',
+    status: 'completed',
+    sample_sufficiency: 'INSUFFICIENT_TRADES',
+    total_return_pct: '8.45',
+    cagr_pct: '8.12',
+    max_drawdown_pct: '3.10',
+    sharpe_ratio: '1.420',
+    sortino_ratio: '1.950',
+    win_rate_pct: '75.00',
+    profit_factor: '2.60',
+    trade_count: 4,
+    created_at: '2026-12-19T14:10:00Z',
+  },
+];
+
 beforeEach(() => {
   window.localStorage.clear();
   document.documentElement.removeAttribute('data-theme');
@@ -265,6 +512,8 @@ function createStubClient(): LegendQuantClient {
       created_at: '2026-12-19T13:55:00Z',
     },
   ]);
+  vi.spyOn(client, 'listResearchStrategies').mockResolvedValue(SAMPLE_RESEARCH_STRATEGIES);
+  vi.spyOn(client, 'listResearchRuns').mockResolvedValue(SAMPLE_RESEARCH_RUNS);
   return client;
 }
 
@@ -292,6 +541,7 @@ describe('App Navigation and Safety Badges', () => {
       ['Trades', /^Trade Journal$/i],
       ['Strategy Library', /^Strategy Library$/i],
       ['Market Scanner', /^Market Scanner$/i],
+      ['Quant Research', /^Quantitative Research Engine$/i],
       ['Data Manager', /Historical Data Manager & Provider Health/i],
       ['Risk Management', /^Risk Management$/i],
       ['Paper Trading', /^Paper Trading Workbench$/i],
@@ -303,8 +553,11 @@ describe('App Navigation and Safety Badges', () => {
       fireEvent.click(screen.getByRole('button', { name: label }));
       expect(screen.getByRole('heading', { name: headingRegex })).toBeInTheDocument();
       if (label === 'Strategy Library') {
-        expect(screen.getAllByText('IMPLEMENTED')).toHaveLength(3);
-        expect(screen.getByText('NOT_IMPLEMENTED')).toBeInTheDocument();
+        const legendSection = screen
+          .getByRole('heading', { name: /Named Investor Research Modules/i })
+          .closest('.card') as HTMLElement;
+        expect(within(legendSection).getAllByText('IMPLEMENTED')).toHaveLength(3);
+        expect(within(legendSection).getByText('NOT_IMPLEMENTED')).toBeInTheDocument();
       }
     }
   });
@@ -547,5 +800,324 @@ describe('App Navigation and Safety Badges', () => {
     await waitFor(() => {
       expect(screen.getByText('Q3 Dividend')).toBeInTheDocument();
     });
+  });
+
+  it('supports Multi-Stock Scanner, Categorized Strategy Library, Quant Research Engine, and theme toggle', async () => {
+    const client = createStubClient();
+    const scanResp: MultiStockScanSummary = {
+      run_id: 'scan-1',
+      scanned_instruments: 2,
+      matched_instruments: 1,
+      excluded_missing_market_cap: 0,
+      excluded_empty_series: 0,
+      timeframe: '1d',
+      benchmark_symbol: 'NIFTY50@NSE',
+      results: [
+        {
+          rank: 1,
+          instrument_id: 'inst-tcs',
+          symbol: 'TCS',
+          exchange: 'NSE',
+          name: 'TCS Limited',
+          sector: 'IT Services',
+          isin: null,
+          market_cap: null,
+          provenance: 'historical_import',
+          is_sample: false,
+          timeframe: '1d',
+          bar_count: 260,
+          earliest_bar_date: '2024-01-01',
+          latest_bar_date: '2025-01-10',
+          latest_close: '4120.50',
+          change_pct: '2.15',
+          latest_volume: 1850000,
+          avg_volume_20: '1200000.00',
+          relative_volume: '1.54',
+          sma_20: '4050.00',
+          sma_50: '3980.00',
+          sma_150: '3890.00',
+          sma_200: '3810.00',
+          rsi_14: '64.20',
+          atr_14: '52.10',
+          roc_63: '11.40',
+          pct_above_52w_low: '26.50',
+          pct_from_52w_high: '-2.10',
+          weighted_rs_return: '18.20',
+          universe_rs_rank: '91.50',
+          benchmark_excess_return: '6.40',
+          trend_state: 'Stage 2 Uptrend',
+          breakout_detected: true,
+          pullback_detected: false,
+          score: 88,
+          max_available_score: 100,
+          score_reasons: [
+            {
+              factor: 'Trend Alignment',
+              points: 30,
+              max_points: 30,
+              status: 'PASS',
+              detail: 'Close 4120.50 > SMA50 > SMA150 > SMA200.',
+            },
+            {
+              factor: 'Relative Strength',
+              points: 20,
+              max_points: 20,
+              status: 'PASS',
+              detail: 'Excess RS +6.40% vs benchmark.',
+            },
+          ],
+          data_issues: [],
+        },
+      ],
+    };
+    const btResp: ResearchBacktestResult = {
+      run_id: 'run-bt-new',
+      strategy_code: 'quant_momentum',
+      strategy_name: 'Cross-Horizon Momentum (63d + RSI)',
+      strategy_category: 'Momentum',
+      symbols: ['TCS@NSE'],
+      provenance_by_symbol: { 'TCS@NSE': 'historical_import' },
+      timeframe: '1d',
+      start_date: '2024-01-01',
+      end_date: '2025-01-10',
+      initial_cash: '1000000.00',
+      ending_cash: '1084500.00',
+      ending_equity: '1084500.00',
+      bars_evaluated: 260,
+      fee_bps: '5',
+      slippage_bps: '5',
+      metrics: {
+        total_return_pct: '8.45',
+        cagr_pct: '8.12',
+        max_drawdown_pct: '3.10',
+        win_rate_pct: '75.00',
+        profit_factor: '2.60',
+        avg_win: '28000.00',
+        avg_loss: '-11000.00',
+        expectancy: '21125.00',
+        sharpe_ratio: '1.420',
+        sortino_ratio: '1.950',
+        avg_holding_days: '18.5',
+        trade_count: 4,
+        open_positions_count: 0,
+        total_fees: '450.00',
+        total_slippage: '380.00',
+        benchmark_total_return_pct: '4.10',
+        benchmark_cagr_pct: '3.95',
+        excess_return_pct: '4.35',
+        sample_sufficiency: 'INSUFFICIENT_TRADES',
+        sufficiency_notes: ['Fewer than 15 closed trades; treat win rate/profit factor as preliminary.'],
+      },
+      regime_breakdown: [
+        {
+          regime: 'bull_trend',
+          bars_count: 140,
+          segment_return_pct: '7.20',
+          avg_bar_return_pct: '0.05',
+          trade_count: 3,
+          win_rate_pct: '100.00',
+        },
+      ],
+      equity_curve: [
+        { bar_date: '2024-01-01', equity: '1000000.00', cash: '1000000.00', drawdown_pct: '0.00', benchmark_equity: '1000000.00', regime: 'neutral' },
+        { bar_date: '2024-07-01', equity: '1042000.00', cash: '1042000.00', drawdown_pct: '1.20', benchmark_equity: '1020000.00', regime: 'bull_trend' },
+        { bar_date: '2025-01-10', equity: '1084500.00', cash: '1084500.00', drawdown_pct: '0.00', benchmark_equity: '1041000.00', regime: 'bull_trend' },
+      ],
+      trades: [
+        {
+          symbol: 'TCS@NSE',
+          strategy_code: 'quant_momentum',
+          signal_time: '2024-03-01T00:00:00Z',
+          entry_time: '2024-03-04T00:00:00Z',
+          entry_price: '3820.00',
+          exit_time: '2024-04-02T00:00:00Z',
+          exit_price: '4050.00',
+          quantity: 40,
+          holding_days: 29,
+          fees: '150.00',
+          slippage: '120.00',
+          gross_pnl: '9200.00',
+          net_pnl: '8930.00',
+          return_pct: '5.84',
+          exit_reason: 'momentum_loss',
+          regime_at_entry: 'bull_trend',
+        },
+      ],
+      skipped_symbols: [],
+      warnings: [],
+    };
+    const cmpResp: StrategyComparisonResult = {
+      run_id: 'run-cmp-1',
+      symbols: ['TCS@NSE'],
+      timeframe: '1d',
+      start_date: '2024-01-01',
+      end_date: '2025-01-10',
+      benchmark_symbol: null,
+      items: [
+        {
+          strategy_code: 'quant_momentum',
+          strategy_name: 'Cross-Horizon Momentum (63d + RSI)',
+          strategy_category: 'Momentum',
+          total_return_pct: '8.45',
+          cagr_pct: '8.12',
+          max_drawdown_pct: '3.10',
+          sharpe_ratio: '1.420',
+          sortino_ratio: '1.950',
+          win_rate_pct: '75.00',
+          profit_factor: '2.60',
+          trade_count: 4,
+          total_costs: '830.00',
+          excess_return_pct: null,
+          sample_sufficiency: 'INSUFFICIENT_TRADES',
+        },
+      ],
+      warnings: [],
+    };
+    const wfResp: WalkForwardResult = {
+      run_id: 'run-wf-1',
+      strategy_code: 'quant_momentum',
+      strategy_name: 'Cross-Horizon Momentum (63d + RSI)',
+      symbols: ['TCS@NSE'],
+      n_splits: 2,
+      train_ratio: '0.70',
+      embargo_bars: 1,
+      folds: [
+        {
+          fold_index: 1,
+          train_start: '2024-01-01',
+          train_end: '2024-06-30',
+          test_start: '2024-07-02',
+          test_end: '2024-09-30',
+          train_bars: 120,
+          test_bars: 60,
+          chosen_params: { roc_period: '63' },
+          is_total_return_pct: '6.10',
+          is_sharpe_ratio: '1.500',
+          is_trades: 3,
+          oos_total_return_pct: '3.40',
+          oos_sharpe_ratio: '1.120',
+          oos_max_drawdown_pct: '2.05',
+          oos_trades: 2,
+        },
+      ],
+      oos_combined_return_pct: '3.40',
+      avg_is_return_pct: '6.10',
+      avg_oos_return_pct: '3.40',
+      degradation_ratio: '0.56',
+      overfitting_warning: null,
+      sample_sufficiency: 'INSUFFICIENT_TRADES',
+      warnings: [],
+    };
+    const detailResp: ResearchRunDetail = {
+      ...SAMPLE_RESEARCH_RUNS[0],
+      summary_json: '{"total_return_pct": "8.45"}',
+    };
+
+    const scanSpy = vi.spyOn(client, 'runMultiStockScan').mockResolvedValue(scanResp);
+    const btSpy = vi.spyOn(client, 'runResearchBacktest').mockResolvedValue(btResp);
+    const cmpSpy = vi.spyOn(client, 'compareStrategies').mockResolvedValue(cmpResp);
+    const wfSpy = vi.spyOn(client, 'runWalkForward').mockResolvedValue(wfResp);
+    const detailSpy = vi.spyOn(client, 'getResearchRunDetail').mockResolvedValue(detailResp);
+    vi.spyOn(client, 'listInstruments').mockResolvedValue([
+      {
+        id: 'inst-1',
+        symbol: 'LQDEMO',
+        exchange: 'SAMPLE',
+        name: 'LQDEMO (SAMPLE)',
+        currency: 'INR',
+        is_sample: 1,
+        provenance: 'synthetic_sample',
+        created_at: '2026-12-18T00:00:00Z',
+      },
+      {
+        id: 'inst-tcs',
+        symbol: 'TCS',
+        exchange: 'NSE',
+        name: 'TCS Limited',
+        currency: 'INR',
+        sector: 'IT Services',
+        market_cap: null,
+        is_sample: 0,
+        provenance: 'historical_import',
+        created_at: '2026-12-19T13:55:00Z',
+      },
+    ]);
+
+    render(<App initialClient={client} initialToken="tok" />);
+    await waitFor(() => {
+      expect(screen.getByText(/SYNTHETIC DEMO ACCOUNT/i)).toBeInTheDocument();
+    });
+
+    // 1. Multi-Stock Scanner + Stock Research Detail
+    fireEvent.click(screen.getByRole('button', { name: 'Market Scanner' }));
+    fireEvent.click(screen.getByRole('button', { name: /Run Multi-Stock Scan/i }));
+    await waitFor(() => {
+      expect(scanSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByText('TCS@NSE').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText('Stage 2 Uptrend')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Detail' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Stock Research Detail — TCS@NSE/i)).toBeInTheDocument();
+      expect(screen.getByText(/Persisted Candles — TCS@NSE/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Market Cap: Unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText('Close 4120.50 > SMA50 > SMA150 > SMA200.')).toBeInTheDocument();
+
+    // 2. Categorized Strategy Library
+    fireEvent.click(screen.getByRole('button', { name: 'Strategy Library' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Mean Reversion' }));
+    expect(screen.getByText(/Uptrend Pullback Mean Reversion/i)).toBeInTheDocument();
+    expect(screen.getByText('No verified backtest recorded yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Rules' }));
+    expect(screen.getByText(/Hard 6% pullback failure stop\./i)).toBeInTheDocument();
+
+    // 3. Quant Research Engine across all 4 tabs + Dark/Light toggle
+    fireEvent.click(screen.getByRole('button', { name: 'Quant Research' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Run Research Backtest/i })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Run Research Backtest/i }));
+    await waitFor(() => {
+      expect(btSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Market-Regime Performance Breakdown/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole('img', { name: /quant_momentum \(2024-01-01 to 2025-01-10\) chart/i }),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Strategy Comparison/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Compare Selected Strategies/i })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Compare Selected Strategies/i }));
+    await waitFor(() => {
+      expect(cmpSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Comparison Results/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Walk-Forward Validation/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Run Walk-Forward Validation/i })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Run Walk-Forward Validation/i }));
+    await waitFor(() => {
+      expect(wfSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Fold-by-Fold Out-of-Sample Breakdown/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Research History/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'View Payload' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'View Payload' }));
+    await waitFor(() => {
+      expect(detailSpy).toHaveBeenCalledWith('run-bt-1');
+      expect(screen.getByText(/Research Run Detail — backtest/i)).toBeInTheDocument();
+    });
+
+    // Theme switch works on Quant Research page without errors
+    fireEvent.click(screen.getByRole('button', { name: /Switch to Dark Mode/i }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 });

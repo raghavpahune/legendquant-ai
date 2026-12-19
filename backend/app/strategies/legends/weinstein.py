@@ -241,6 +241,9 @@ class WeinsteinStageAnalysisStrategy(BaseStrategy):
                 "Missing benchmark series fails closed on Mansfield Relative Strength unless `universe_rs_rank` is supplied or `require_relative_strength=False`.",
             ),
             live_trading_enabled=False,
+            research_category="Breakout",
+            required_indicators=(f"MA({ma_p})", f"MA Slope({sl_p})", f"Base High/Low({base_p})", f"Vol({vol_p})", f"Mansfield RS({rs_p})"),
+            risk_rules_summary=f"Stage 1/2 base low or 30w-MA stop bounded at {p.max_stop_fraction:.1%}; Stage 4 breakdown exit.",
         )
 
     def validate_inputs(

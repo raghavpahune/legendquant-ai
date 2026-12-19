@@ -16,18 +16,29 @@ import type {
   InstrumentScanItem,
   JournalEntry,
   LegendStatus,
+  MultiStockScanPayload,
+  MultiStockScanSummary,
   OrderItem,
   OrderWithExecutions,
   PaperRunSummary,
   PortfolioSummary,
   PositionItem,
   ProviderStatusItem,
+  ResearchBacktestPayload,
+  ResearchBacktestResult,
+  ResearchRunDetail,
+  ResearchRunSummary,
+  ResearchStrategyItem,
   RiskDecision,
   RiskEvaluation,
   RiskLimit,
   SampleIngestResponse,
   SignalItem,
+  StrategyComparisonPayload,
+  StrategyComparisonResult,
   StrategyDefinition,
+  WalkForwardPayload,
+  WalkForwardResult,
 } from '../types';
 
 export class ApiError extends Error {
@@ -386,5 +397,54 @@ export class LegendQuantClient {
       method: 'POST',
       body: JSON.stringify(body ?? {}),
     });
+  }
+
+  listResearchStrategies(): Promise<ResearchStrategyItem[]> {
+    return this.request<ResearchStrategyItem[]>('/api/v1/research/strategies');
+  }
+
+  runMultiStockScan(body: MultiStockScanPayload): Promise<MultiStockScanSummary> {
+    return this.request<MultiStockScanSummary>('/api/v1/research/scanner', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  runResearchBacktest(body: ResearchBacktestPayload): Promise<ResearchBacktestResult> {
+    return this.request<ResearchBacktestResult>('/api/v1/research/backtest', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  runWalkForward(body: WalkForwardPayload): Promise<WalkForwardResult> {
+    return this.request<WalkForwardResult>('/api/v1/research/walk-forward', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  compareStrategies(body: StrategyComparisonPayload): Promise<StrategyComparisonResult> {
+    return this.request<StrategyComparisonResult>('/api/v1/research/compare', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  listResearchRuns(params?: {
+    run_type?: string;
+    strategy_code?: string;
+    limit?: number;
+  }): Promise<ResearchRunSummary[]> {
+    const q = new URLSearchParams();
+    if (params?.run_type) q.set('run_type', params.run_type);
+    if (params?.strategy_code) q.set('strategy_code', params.strategy_code);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return this.request<ResearchRunSummary[]>(`/api/v1/research/runs${qs ? `?${qs}` : ''}`);
+  }
+
+  getResearchRunDetail(runId: string): Promise<ResearchRunDetail> {
+    return this.request<ResearchRunDetail>(`/api/v1/research/runs/${runId}`);
   }
 }

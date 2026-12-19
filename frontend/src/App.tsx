@@ -9,6 +9,7 @@ import { OrdersPage } from './pages/OrdersPage';
 import { PaperTradingPage } from './pages/PaperTradingPage';
 import { PortfolioPage } from './pages/PortfolioPage';
 import { PositionsPage } from './pages/PositionsPage';
+import { QuantResearchPage } from './pages/QuantResearchPage';
 import { RiskManagementPage } from './pages/RiskManagementPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StrategyLibraryPage } from './pages/StrategyLibraryPage';
@@ -36,16 +37,23 @@ import type {
   InstrumentScanItem,
   JournalEntry,
   LegendStatus,
+  MultiStockScanPayload,
+  MultiStockScanSummary,
   OrderItem,
   PageId,
   PaperRunSummary,
   PortfolioSummary,
   PositionItem,
   ProviderStatusItem,
+  ResearchBacktestPayload,
+  ResearchRunSummary,
+  ResearchStrategyItem,
   RiskDecision,
   RiskLimit,
   SignalItem,
+  StrategyComparisonPayload,
   StrategyDefinition,
+  WalkForwardPayload,
 } from './types';
 
 interface AppProps {
@@ -98,7 +106,10 @@ export function App({
   const [ingestionLogs, setIngestionLogs] = useState<IngestionLogItem[]>([]);
   const [lastIngest, setLastIngest] = useState<HistoricalIngestResult | null>(null);
   const [scanResults, setScanResults] = useState<InstrumentScanItem[]>([]);
+  const [quantScan, setQuantScan] = useState<MultiStockScanSummary | null>(null);
   const [strategies, setStrategies] = useState<StrategyDefinition[]>([]);
+  const [researchStrategies, setResearchStrategies] = useState<ResearchStrategyItem[]>([]);
+  const [researchRuns, setResearchRuns] = useState<ResearchRunSummary[]>([]);
   const [legends, setLegends] = useState<LegendStatus[]>([]);
   const [signals, setSignals] = useState<SignalItem[]>([]);
   const [backtestResult, setBacktestResult] = useState<BacktestRunResult | null>(null);
@@ -143,6 +154,15 @@ export function App({
     setIngestionLogs(logList);
   }, [client]);
 
+  const refreshResearch = useCallback(async () => {
+    const [resStrats, resRuns] = await Promise.all([
+      client.listResearchStrategies(),
+      client.listResearchRuns({ limit: 50 }),
+    ]);
+    setResearchStrategies(resStrats);
+    setResearchRuns(resRuns);
+  }, [client]);
+
   const refreshAccountScoped = useCallback(
     async (accountId: string) => {
       if (!accountId) {
@@ -180,18 +200,31 @@ export function App({
       setHealth(h);
       if (!forceAuthFetch && !initialClient) return;
 
-      const [details, acctList, instList, stratList, legendList, sigList, provList, covList, logList] =
-        await Promise.all([
-          client.healthDetails(),
-          client.listAccounts(),
-          client.listInstruments(),
-          client.listStrategies(),
-          client.listLegends(),
-          client.listSignals(),
-          client.listProviders(),
-          client.listDataCoverage(),
-          client.listIngestionLogs({ limit: 100 }),
-        ]);
+      const [
+        details,
+        acctList,
+        instList,
+        stratList,
+        legendList,
+        sigList,
+        provList,
+        covList,
+        logList,
+        resStratList,
+        resRunList,
+      ] = await Promise.all([
+        client.healthDetails(),
+        client.listAccounts(),
+        client.listInstruments(),
+        client.listStrategies(),
+        client.listLegends(),
+        client.listSignals(),
+        client.listProviders(),
+        client.listDataCoverage(),
+        client.listIngestionLogs({ limit: 100 }),
+        client.listResearchStrategies(),
+        client.listResearchRuns({ limit: 50 }),
+      ]);
       setHealthDetails(details);
       setAccounts(acctList);
       setInstruments(instList);
@@ -201,6 +234,8 @@ export function App({
       setProviders(provList);
       setCoverage(covList);
       setIngestionLogs(logList);
+      setResearchStrategies(resStratList);
+      setResearchRuns(resRunList);
 
       const chosenAcctId =
         (preferredAccountId && acctList.some((a) => a.id === preferredAccountId)
@@ -447,12 +482,14 @@ export function App({
       {activePage === 'strategies' && (
         <StrategyLibraryPage
           strategies={strategies}
+          researchStrategies={researchStrategies}
           legends={legends}
           busy={busy}
           onSeedSampleStrategy={async () => {
             await runAction(async () => {
               await client.seedImplementedStrategies();
               setStrategies(await client.listStrategies());
+              await refreshResearch();
             }, 'Seeded implemented strategy definitions.');
           }}
         />
@@ -462,6 +499,7 @@ export function App({
         <MarketScannerPage
           instruments={instruments}
           scanResults={scanResults}
+          quantScan={quantScan}
           candles={candles}
           selectedInstrumentId={selectedInstrumentId}
           busy={busy}
@@ -478,12 +516,58 @@ export function App({
               setScanResults(await client.scanInstruments());
             }, 'Completed market scan.');
           }}
+          onRunQuantScan={async (payload: MultiStockScanPayload) => {
+            await runAction(async () => {
+              const res = await client.runMultiStockScan(payload);
+              setQuantScan(res);
+              if (res.results.length > 0) {
+                const topId = res.results[0].instrument_id;
+                setSelectedInstrumentId(topId);
+                setCandles(await client.listCandles(topId));
+              }
+              await refreshResearch();
+            }, 'Completed multi-stock quantitative scan.');
+          }}
           onSelectInstrument={async (instId) => {
             await runAction(async () => {
               setSelectedInstrumentId(instId);
               setCandles(await client.listCandles(instId));
             });
           }}
+        />
+      )}
+
+      {activePage === 'research' && (
+        <QuantResearchPage
+          instruments={instruments}
+          researchStrategies={researchStrategies}
+          researchRuns={researchRuns}
+          busy={busy}
+          onRunResearchBacktest={async (payload: ResearchBacktestPayload) =>
+            runAction(async () => {
+              const res = await client.runResearchBacktest(payload);
+              await refreshResearch();
+              return res;
+            }, 'Completed quantitative research backtest.')
+          }
+          onRunWalkForward={async (payload: WalkForwardPayload) =>
+            runAction(async () => {
+              const wf = await client.runWalkForward(payload);
+              await refreshResearch();
+              return wf;
+            }, 'Completed walk-forward out-of-sample validation.')
+          }
+          onRunCompare={async (payload: StrategyComparisonPayload) =>
+            runAction(async () => {
+              const cmp = await client.compareStrategies(payload);
+              await refreshResearch();
+              return cmp;
+            }, 'Completed side-by-side strategy comparison.')
+          }
+          onRefreshHistory={async () => {
+            await runAction(refreshResearch, 'Refreshed persisted research runs.');
+          }}
+          onLoadRunDetail={(runId) => client.getResearchRunDetail(runId)}
         />
       )}
 

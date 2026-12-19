@@ -40,6 +40,7 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         "journal_entries",
         "market_data_ingestion_logs",
         "corporate_actions",
+        "research_runs",
         "orders",
         "positions",
         "risk_decisions",
@@ -50,7 +51,7 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
     }.issubset(tables)
 
     inst_cols = {col["name"] for col in inspector.get_columns("instruments")}
-    assert {"sector", "isin", "lot_size"}.issubset(inst_cols)
+    assert {"sector", "isin", "lot_size", "market_cap"}.issubset(inst_cols)
     acct_cols = {col["name"] for col in inspector.get_columns("accounts")}
     assert {"account_type", "peak_equity", "updated_at"}.issubset(acct_cols)
     order_cols = {col["name"] for col in inspector.get_columns("orders")}
@@ -58,6 +59,13 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         order_cols
     )
     engine.dispose()
+
+    command.downgrade(cfg, "0003_phase4d_market_data_providers")
+    engine_v3 = make_engine(db_url)
+    v3_insp = inspect(engine_v3)
+    assert "research_runs" not in set(v3_insp.get_table_names())
+    assert "market_cap" not in {col["name"] for col in v3_insp.get_columns("instruments")}
+    engine_v3.dispose()
 
     command.downgrade(cfg, "0002_phase2_financial_types_and_constraints")
     engine_v2 = make_engine(db_url)

@@ -186,6 +186,9 @@ class ONeilCanSlimStrategy(BaseStrategy):
                 "No profitability claims are made without multi-stock out-of-sample backtesting (Milestones 5-6).",
             ),
             live_trading_enabled=False,
+            research_category="Fundamental",
+            required_indicators=("SMA(50)", "52W High", "10d Pivot High", "Vol(50)", "RS(252)", "EPS/Sales/Inst"),
+            risk_rules_summary=f"Swing-low / {p.max_stop_fraction:.1%} max hard stop + fundamental/market gate fail-closed protection.",
         )
 
     def compute_indicators(

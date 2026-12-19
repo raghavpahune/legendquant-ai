@@ -7,6 +7,7 @@ export type PageId =
   | 'strategies'
   | 'scanner'
   | 'data-manager'
+  | 'research'
   | 'risk'
   | 'paper'
   | 'backtesting'
@@ -65,6 +66,7 @@ export interface Instrument {
   sector?: string | null;
   isin?: string | null;
   lot_size?: number;
+  market_cap?: string | null;
   created_at: string;
 }
 
@@ -471,4 +473,341 @@ export interface PaperRunSummary {
   peak_equity: string;
   realized_pnl: string;
   open_positions: number;
+}
+
+export interface ResearchStrategyItem {
+  code: string;
+  name: string;
+  version: string;
+  research_category: string;
+  origin: string;
+  classification: string;
+  status: string;
+  required_bars: number;
+  required_indicators: string[];
+  published_methodology: string;
+  algorithmic_interpretation: string;
+  required_data: string[];
+  configurable_parameters: Record<string, Record<string, string>>;
+  entry_conditions_summary: string;
+  exit_conditions_summary: string;
+  risk_rules_summary: string;
+  stop_loss_logic: string;
+  risk_profile: string;
+  known_limitations: string[];
+  live_trading_enabled: boolean;
+  latest_run_id: string | null;
+  latest_total_return_pct: string | null;
+  latest_sharpe_ratio: string | null;
+  latest_max_drawdown_pct: string | null;
+  latest_trade_count: number | null;
+  latest_sample_sufficiency: string | null;
+  latest_evaluated_at: string | null;
+}
+
+export interface MultiStockScanPayload {
+  timeframe?: string;
+  exchanges?: string[];
+  sectors?: string[];
+  provenance_mode?: 'real_only' | 'all' | 'historical_import' | 'broker_feed' | 'synthetic_sample';
+  include_sample?: boolean;
+  benchmark_instrument_id?: string | null;
+  min_price?: string | null;
+  max_price?: string | null;
+  min_volume?: number | null;
+  min_market_cap?: string | null;
+  max_market_cap?: string | null;
+  min_rsi?: string | null;
+  max_rsi?: string | null;
+  trend_condition?: 'any' | 'uptrend' | 'downtrend' | 'consolidating' | 'stage2';
+  setup_type?: 'any' | 'breakout' | 'pullback';
+  min_score?: number;
+  sort_by?: 'score' | 'rs_return' | 'relative_volume' | 'change_pct' | 'close';
+  save_history?: boolean;
+}
+
+export interface ScoreComponent {
+  factor: string;
+  points: number;
+  max_points: number;
+  status: string;
+  detail: string;
+}
+
+export interface MultiStockScanItem {
+  rank: number;
+  instrument_id: string;
+  symbol: string;
+  exchange: string;
+  name: string;
+  sector: string | null;
+  isin: string | null;
+  market_cap: string | null;
+  provenance: string;
+  is_sample: boolean;
+  timeframe: string;
+  bar_count: number;
+  earliest_bar_date: string | null;
+  latest_bar_date: string | null;
+  latest_close: string | null;
+  change_pct: string | null;
+  latest_volume: number | null;
+  avg_volume_20: string | null;
+  relative_volume: string | null;
+  sma_20: string | null;
+  sma_50: string | null;
+  sma_150: string | null;
+  sma_200: string | null;
+  rsi_14: string | null;
+  atr_14: string | null;
+  roc_63: string | null;
+  pct_above_52w_low: string | null;
+  pct_from_52w_high: string | null;
+  weighted_rs_return: string | null;
+  universe_rs_rank: string | null;
+  benchmark_excess_return: string | null;
+  trend_state: string;
+  breakout_detected: boolean;
+  pullback_detected: boolean;
+  score: number;
+  max_available_score: number;
+  score_reasons: ScoreComponent[];
+  data_issues: string[];
+}
+
+export interface MultiStockScanSummary {
+  run_id: string | null;
+  scanned_instruments: number;
+  matched_instruments: number;
+  excluded_missing_market_cap: number;
+  excluded_empty_series: number;
+  timeframe: string;
+  benchmark_symbol: string | null;
+  results: MultiStockScanItem[];
+}
+
+export interface EquityPoint {
+  bar_date: string;
+  equity: string;
+  cash: string;
+  drawdown_pct: string;
+  benchmark_equity: string | null;
+  regime: string;
+}
+
+export interface RegimeStats {
+  regime: string;
+  bars_count: number;
+  segment_return_pct: string;
+  avg_bar_return_pct: string;
+  trade_count: number;
+  win_rate_pct: string | null;
+}
+
+export interface PerformanceMetrics {
+  total_return_pct: string;
+  cagr_pct: string | null;
+  max_drawdown_pct: string;
+  win_rate_pct: string | null;
+  profit_factor: string | null;
+  avg_win: string | null;
+  avg_loss: string | null;
+  expectancy: string | null;
+  sharpe_ratio: string | null;
+  sortino_ratio: string | null;
+  avg_holding_days: string | null;
+  trade_count: number;
+  open_positions_count: number;
+  total_fees: string;
+  total_slippage: string;
+  benchmark_total_return_pct: string | null;
+  benchmark_cagr_pct: string | null;
+  excess_return_pct: string | null;
+  sample_sufficiency: string;
+  sufficiency_notes: string[];
+}
+
+export interface ResearchTrade {
+  symbol: string;
+  strategy_code: string;
+  signal_time: string;
+  entry_time: string;
+  entry_price: string;
+  exit_time: string;
+  exit_price: string;
+  quantity: number;
+  holding_days: number;
+  fees: string;
+  slippage: string;
+  gross_pnl: string;
+  net_pnl: string;
+  return_pct: string;
+  exit_reason: string;
+  regime_at_entry: string;
+}
+
+export interface ResearchBacktestPayload {
+  strategy_code: string;
+  instrument_ids?: string[];
+  benchmark_instrument_id?: string | null;
+  timeframe?: string;
+  include_sample?: boolean;
+  start_date?: string | null;
+  end_date?: string | null;
+  initial_cash?: string;
+  fee_bps?: string;
+  slippage_bps?: string;
+  volume_participation?: string;
+  max_positions?: number;
+}
+
+export interface ResearchBacktestResult {
+  run_id: string;
+  strategy_code: string;
+  strategy_name: string;
+  strategy_category: string;
+  symbols: string[];
+  provenance_by_symbol: Record<string, string>;
+  timeframe: string;
+  start_date: string;
+  end_date: string;
+  initial_cash: string;
+  ending_cash: string;
+  ending_equity: string;
+  bars_evaluated: number;
+  fee_bps: string;
+  slippage_bps: string;
+  metrics: PerformanceMetrics;
+  regime_breakdown: RegimeStats[];
+  equity_curve: EquityPoint[];
+  trades: ResearchTrade[];
+  skipped_symbols: string[];
+  warnings: string[];
+}
+
+export interface WalkForwardPayload {
+  strategy_code: string;
+  instrument_ids?: string[];
+  benchmark_instrument_id?: string | null;
+  timeframe?: string;
+  include_sample?: boolean;
+  n_splits?: number;
+  train_ratio?: string;
+  embargo_bars?: number;
+  initial_cash?: string;
+  fee_bps?: string;
+  slippage_bps?: string;
+  volume_participation?: string;
+  max_positions?: number;
+}
+
+export interface WalkForwardFold {
+  fold_index: number;
+  train_start: string;
+  train_end: string;
+  test_start: string;
+  test_end: string;
+  train_bars: number;
+  test_bars: number;
+  chosen_params: Record<string, string>;
+  is_total_return_pct: string;
+  is_sharpe_ratio: string | null;
+  is_trades: number;
+  oos_total_return_pct: string;
+  oos_sharpe_ratio: string | null;
+  oos_max_drawdown_pct: string;
+  oos_trades: number;
+}
+
+export interface WalkForwardResult {
+  run_id: string;
+  strategy_code: string;
+  strategy_name: string;
+  symbols: string[];
+  n_splits: number;
+  train_ratio: string;
+  embargo_bars: number;
+  folds: WalkForwardFold[];
+  oos_combined_return_pct: string;
+  avg_is_return_pct: string;
+  avg_oos_return_pct: string;
+  degradation_ratio: string | null;
+  overfitting_warning: string | null;
+  sample_sufficiency: string;
+  warnings: string[];
+}
+
+export interface StrategyComparisonPayload {
+  strategy_codes: string[];
+  instrument_ids?: string[];
+  benchmark_instrument_id?: string | null;
+  timeframe?: string;
+  include_sample?: boolean;
+  start_date?: string | null;
+  end_date?: string | null;
+  initial_cash?: string;
+  fee_bps?: string;
+  slippage_bps?: string;
+  volume_participation?: string;
+  max_positions?: number;
+}
+
+export interface StrategyComparisonItem {
+  strategy_code: string;
+  strategy_name: string;
+  strategy_category: string;
+  total_return_pct: string;
+  cagr_pct: string | null;
+  max_drawdown_pct: string;
+  sharpe_ratio: string | null;
+  sortino_ratio: string | null;
+  win_rate_pct: string | null;
+  profit_factor: string | null;
+  trade_count: number;
+  total_costs: string;
+  excess_return_pct: string | null;
+  sample_sufficiency: string;
+}
+
+export interface StrategyComparisonResult {
+  run_id: string;
+  symbols: string[];
+  timeframe: string;
+  start_date: string;
+  end_date: string;
+  benchmark_symbol: string | null;
+  items: StrategyComparisonItem[];
+  warnings: string[];
+}
+
+export interface ResearchRunSummary {
+  id: string;
+  run_type: string;
+  strategy_code: string;
+  strategy_category: string;
+  universe_mode: string;
+  symbols_json: string;
+  benchmark_symbol: string | null;
+  timeframe: string;
+  start_date: string | null;
+  end_date: string | null;
+  initial_cash: string;
+  fee_bps: string;
+  slippage_bps: string;
+  parameters_json: string;
+  status: string;
+  sample_sufficiency: string;
+  total_return_pct: string | null;
+  cagr_pct: string | null;
+  max_drawdown_pct: string | null;
+  sharpe_ratio: string | null;
+  sortino_ratio: string | null;
+  win_rate_pct: string | null;
+  profit_factor: string | null;
+  trade_count: number;
+  created_at: string;
+}
+
+export interface ResearchRunDetail extends ResearchRunSummary {
+  summary_json: string;
 }

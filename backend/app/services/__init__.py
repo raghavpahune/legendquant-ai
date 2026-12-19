@@ -40,6 +40,15 @@ from app.services.market_data import (
     summarize_provider_logs,
 )
 from app.services.orders import create_order, update_order_status
+from app.services.research import (
+    execute_and_persist_backtest,
+    execute_and_persist_comparison,
+    execute_and_persist_scan,
+    execute_and_persist_walk_forward,
+    get_research_run,
+    list_research_runs,
+    list_strategy_historical_performance,
+)
 from app.services.paper_execution import (
     InstrumentScanItem,
     close_open_position,
@@ -97,6 +106,10 @@ __all__ = [
     "ensure_strategy_for_code",
     "evaluate_entry_risk_for_account",
     "evaluate_strategy_for_instrument",
+    "execute_and_persist_backtest",
+    "execute_and_persist_comparison",
+    "execute_and_persist_scan",
+    "execute_and_persist_walk_forward",
     "execute_paper_order",
     "generate_signals_for_instrument",
     "get_account",
@@ -108,6 +121,7 @@ __all__ = [
     "get_or_create_instrument",
     "get_or_create_strategy",
     "get_portfolio_summary",
+    "get_research_run",
     "ingest_bars",
     "ingest_from_provider",
     "list_audit_logs",
@@ -115,6 +129,8 @@ __all__ = [
     "list_ingestion_logs",
     "list_instrument_mappings",
     "list_journal_entries",
+    "list_research_runs",
+    "list_strategy_historical_performance",
     "load_candles_as_bars",
     "open_position",
     "record_audit",

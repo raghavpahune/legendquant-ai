@@ -1,6 +1,6 @@
 # Database Schema (`backend/app/models/tables.py`)
 
-This document describes the active 15-table Phase 4D schema supporting paper-trading persistence and NSE/BSE market-data provider metadata in SQLite (default) and PostgreSQL 16 (migration head: `0003_phase4d_market_data_providers`).
+This document describes the active 16-table Phase 4F schema supporting paper-trading persistence, NSE/BSE market-data provider metadata, and quantitative research history in SQLite (default) and PostgreSQL 16 (migration head: `0004_phase4f_research_engine`).
 
 ## Financial & Timestamp Type Conventions
 
@@ -15,7 +15,7 @@ This document describes the active 15-table Phase 4D schema supporting paper-tra
 
 1. **`instruments`**
    - Unique: `(symbol, exchange)`
-   - Metadata columns (added non-destructively in `0003`): `sector`, `isin`, `lot_size` (`>= 1` constraint).
+   - Metadata columns: `sector`, `isin`, `lot_size` (`>= 1` constraint, added in `0003`), and nullable `market_cap` (`Numeric(20, 2)`, `ck_instruments_market_cap_nonneg >= 0` constraint, added in `0004`; never fabricated when unknown).
    - Provenance check: `provenance IN ('synthetic_sample', 'historical_import', 'broker_feed')` and `is_sample IN (0, 1)`. Synthetic demo instruments must never share rows with real/broker feeds.
 2. **`instrument_symbol_mappings`** *(Phase 4D)*
    - FK: `instrument_id -> instruments.id`
@@ -67,9 +67,12 @@ This document describes the active 15-table Phase 4D schema supporting paper-tra
     - Checks: `quantity > 0`, `fees >= 0`, `slippage >= 0`.
 15. **`audit_logs`**
     - Optional FK: `account_id -> accounts.id`. Preserved even on synthetic demo account resets.
+16. **`research_runs`** *(Phase 4F)*
+    - Persisted quantitative research outputs across `run_type IN ('scanner', 'backtest', 'walk_forward', 'comparison')`.
+    - Tracks `strategy_code`, `strategy_category`, `universe_mode`, `symbols_json`, `benchmark_symbol`, `timeframe`, `[start_date, end_date]`, `initial_cash` (`Numeric(18, 2)`), `fee_bps` & `slippage_bps` (`Numeric(10, 4)`), `parameters_json`, `sample_sufficiency`, headline performance columns (`total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe_ratio`, `sortino_ratio`, `win_rate_pct`, `profit_factor`, `trade_count`), and `summary_json` payload.
 
 ---
 
 ## Planned Future Entities (Not Created Yet)
 
-Users/auth tables, watchlists, advanced portfolio backtest batches, ML experiment tracking (`mlruns`), and news sentiment tables remain deferred until their respective implementation phases.
+Users/auth tables, dedicated saved watchlist tables, automated daily portfolio experiment runners (`₹10L` Phase 4G+), ML experiment tracking (`mlruns`), and news sentiment tables remain deferred until their respective implementation phases.

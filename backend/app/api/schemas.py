@@ -97,6 +97,7 @@ class InstrumentCreateRequest(StrictModel):
     sector: str | None = Field(default=None, max_length=100)
     isin: str | None = Field(default=None, max_length=20)
     lot_size: int = Field(default=1, ge=1)
+    market_cap: Decimal | None = Field(default=None, ge=Decimal("0"))
 
 
 class InstrumentResponse(OrmResponse):
@@ -110,6 +111,7 @@ class InstrumentResponse(OrmResponse):
     sector: str | None = None
     isin: str | None = None
     lot_size: int = 1
+    market_cap: Decimal | None = None
     created_at: datetime
 
 
@@ -681,6 +683,348 @@ class BacktestRunResponse(BaseModel):
     trades: list[SimTradeResponse]
     orders: list[SimOrderResponse]
     risk_events: list[SimRiskEventResponse]
+
+
+class ResearchStrategyCatalogItemResponse(BaseModel):
+    code: str
+    name: str
+    version: str
+    research_category: str
+    origin: str
+    classification: str
+    status: str
+    required_bars: int
+    required_indicators: list[str]
+    published_methodology: str
+    algorithmic_interpretation: str
+    required_data: list[str]
+    configurable_parameters: dict[str, dict[str, str]]
+    entry_conditions_summary: str
+    exit_conditions_summary: str
+    risk_rules_summary: str
+    stop_loss_logic: str
+    risk_profile: str
+    known_limitations: list[str]
+    live_trading_enabled: bool
+    latest_run_id: str | None = None
+    latest_total_return_pct: Decimal | None = None
+    latest_sharpe_ratio: Decimal | None = None
+    latest_max_drawdown_pct: Decimal | None = None
+    latest_trade_count: int | None = None
+    latest_sample_sufficiency: str | None = None
+    latest_evaluated_at: datetime | None = None
+
+
+class MultiStockScanRequest(StrictModel):
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    exchanges: list[str] = Field(default_factory=list)
+    sectors: list[str] = Field(default_factory=list)
+    provenance_mode: Literal[
+        "real_only", "all", "historical_import", "broker_feed", "synthetic_sample"
+    ] = "real_only"
+    include_sample: bool = False
+    benchmark_instrument_id: str | None = None
+    min_price: Decimal | None = Field(default=None, ge=Decimal("0"))
+    max_price: Decimal | None = Field(default=None, ge=Decimal("0"))
+    min_volume: int | None = Field(default=None, ge=0)
+    min_market_cap: Decimal | None = Field(default=None, ge=Decimal("0"))
+    max_market_cap: Decimal | None = Field(default=None, ge=Decimal("0"))
+    min_rsi: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    max_rsi: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    trend_condition: Literal["any", "uptrend", "downtrend", "consolidating", "stage2"] = "any"
+    setup_type: Literal["any", "breakout", "pullback"] = "any"
+    min_score: int = Field(default=0, ge=0, le=100)
+    sort_by: Literal["score", "rs_return", "relative_volume", "change_pct", "close"] = "score"
+    save_history: bool = False
+
+
+class ScoreComponentResponse(BaseModel):
+    factor: str
+    points: int
+    max_points: int
+    status: str
+    detail: str
+
+
+class MultiStockScanResultItemResponse(BaseModel):
+    rank: int
+    instrument_id: str
+    symbol: str
+    exchange: str
+    name: str
+    sector: str | None
+    isin: str | None
+    market_cap: Decimal | None
+    provenance: str
+    is_sample: bool
+    timeframe: str
+    bar_count: int
+    earliest_bar_date: str | None
+    latest_bar_date: str | None
+    latest_close: Decimal | None
+    change_pct: Decimal | None
+    latest_volume: int | None
+    avg_volume_20: Decimal | None
+    relative_volume: Decimal | None
+    sma_20: Decimal | None
+    sma_50: Decimal | None
+    sma_150: Decimal | None
+    sma_200: Decimal | None
+    rsi_14: Decimal | None
+    atr_14: Decimal | None
+    roc_63: Decimal | None
+    pct_above_52w_low: Decimal | None
+    pct_from_52w_high: Decimal | None
+    weighted_rs_return: Decimal | None
+    universe_rs_rank: Decimal | None
+    benchmark_excess_return: Decimal | None
+    trend_state: str
+    breakout_detected: bool
+    pullback_detected: bool
+    score: int
+    max_available_score: int
+    score_reasons: list[ScoreComponentResponse]
+    data_issues: list[str]
+
+
+class MultiStockScanSummaryResponse(BaseModel):
+    run_id: str | None = None
+    scanned_instruments: int
+    matched_instruments: int
+    excluded_missing_market_cap: int
+    excluded_empty_series: int
+    timeframe: str
+    benchmark_symbol: str | None
+    results: list[MultiStockScanResultItemResponse]
+
+
+class ResearchBacktestRequest(StrictModel):
+    strategy_code: str = Field(min_length=1, max_length=64)
+    instrument_ids: list[str] = Field(default_factory=list)
+    benchmark_instrument_id: str | None = None
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    include_sample: bool = False
+    start_date: date | None = None
+    end_date: date | None = None
+    initial_cash: Decimal = Field(default=Decimal("1000000.00"), gt=Decimal("0"))
+    fee_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
+    slippage_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
+    volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
+    max_positions: int = Field(default=5, ge=1, le=50)
+    fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
+
+
+class ResearchTradeResponse(BaseModel):
+    symbol: str
+    strategy_code: str
+    signal_time: str
+    entry_time: str
+    entry_price: Decimal
+    exit_time: str
+    exit_price: Decimal
+    quantity: int
+    holding_days: int
+    fees: Decimal
+    slippage: Decimal
+    gross_pnl: Decimal
+    net_pnl: Decimal
+    return_pct: Decimal
+    exit_reason: str
+    regime_at_entry: str
+
+
+class EquityPointResponse(BaseModel):
+    bar_date: str
+    equity: Decimal
+    cash: Decimal
+    drawdown_pct: Decimal
+    benchmark_equity: Decimal | None
+    regime: str
+
+
+class RegimeStatsResponse(BaseModel):
+    regime: str
+    bars_count: int
+    segment_return_pct: Decimal
+    avg_bar_return_pct: Decimal
+    trade_count: int
+    win_rate_pct: Decimal | None
+
+
+class PerformanceMetricsResponse(BaseModel):
+    total_return_pct: Decimal
+    cagr_pct: Decimal | None
+    max_drawdown_pct: Decimal
+    win_rate_pct: Decimal | None
+    profit_factor: Decimal | None
+    avg_win: Decimal | None
+    avg_loss: Decimal | None
+    expectancy: Decimal | None
+    sharpe_ratio: Decimal | None
+    sortino_ratio: Decimal | None
+    avg_holding_days: Decimal | None
+    trade_count: int
+    open_positions_count: int
+    total_fees: Decimal
+    total_slippage: Decimal
+    benchmark_total_return_pct: Decimal | None
+    benchmark_cagr_pct: Decimal | None
+    excess_return_pct: Decimal | None
+    sample_sufficiency: str
+    sufficiency_notes: list[str]
+
+
+class ResearchBacktestResponse(BaseModel):
+    run_id: str
+    strategy_code: str
+    strategy_name: str
+    strategy_category: str
+    symbols: list[str]
+    provenance_by_symbol: dict[str, str]
+    timeframe: str
+    start_date: str
+    end_date: str
+    initial_cash: Decimal
+    ending_cash: Decimal
+    ending_equity: Decimal
+    bars_evaluated: int
+    fee_bps: Decimal
+    slippage_bps: Decimal
+    metrics: PerformanceMetricsResponse
+    regime_breakdown: list[RegimeStatsResponse]
+    equity_curve: list[EquityPointResponse]
+    trades: list[ResearchTradeResponse]
+    skipped_symbols: list[str]
+    warnings: list[str]
+
+
+class WalkForwardRequest(StrictModel):
+    strategy_code: str = Field(min_length=1, max_length=64)
+    instrument_ids: list[str] = Field(default_factory=list)
+    benchmark_instrument_id: str | None = None
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    include_sample: bool = False
+    n_splits: int = Field(default=3, ge=2, le=8)
+    train_ratio: Decimal = Field(default=Decimal("0.70"), ge=Decimal("0.40"), le=Decimal("0.85"))
+    embargo_bars: int = Field(default=1, ge=0, le=20)
+    initial_cash: Decimal = Field(default=Decimal("1000000.00"), gt=Decimal("0"))
+    fee_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
+    slippage_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
+    volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
+    max_positions: int = Field(default=5, ge=1, le=50)
+    fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
+
+
+class WalkForwardFoldResponse(BaseModel):
+    fold_index: int
+    train_start: str
+    train_end: str
+    test_start: str
+    test_end: str
+    train_bars: int
+    test_bars: int
+    chosen_params: dict[str, str]
+    is_total_return_pct: Decimal
+    is_sharpe_ratio: Decimal | None
+    is_trades: int
+    oos_total_return_pct: Decimal
+    oos_sharpe_ratio: Decimal | None
+    oos_max_drawdown_pct: Decimal
+    oos_trades: int
+
+
+class WalkForwardResponse(BaseModel):
+    run_id: str
+    strategy_code: str
+    strategy_name: str
+    symbols: list[str]
+    n_splits: int
+    train_ratio: Decimal
+    embargo_bars: int
+    folds: list[WalkForwardFoldResponse]
+    oos_combined_return_pct: Decimal
+    avg_is_return_pct: Decimal
+    avg_oos_return_pct: Decimal
+    degradation_ratio: Decimal | None
+    overfitting_warning: str | None
+    sample_sufficiency: str
+    warnings: list[str]
+
+
+class StrategyComparisonRequest(StrictModel):
+    strategy_codes: list[str] = Field(min_length=1, max_length=10)
+    instrument_ids: list[str] = Field(default_factory=list)
+    benchmark_instrument_id: str | None = None
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    include_sample: bool = False
+    start_date: date | None = None
+    end_date: date | None = None
+    initial_cash: Decimal = Field(default=Decimal("1000000.00"), gt=Decimal("0"))
+    fee_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
+    slippage_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
+    volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
+    max_positions: int = Field(default=5, ge=1, le=50)
+    fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
+
+
+class StrategyComparisonItemResponse(BaseModel):
+    strategy_code: str
+    strategy_name: str
+    strategy_category: str
+    total_return_pct: Decimal
+    cagr_pct: Decimal | None
+    max_drawdown_pct: Decimal
+    sharpe_ratio: Decimal | None
+    sortino_ratio: Decimal | None
+    win_rate_pct: Decimal | None
+    profit_factor: Decimal | None
+    trade_count: int
+    total_costs: Decimal
+    excess_return_pct: Decimal | None
+    sample_sufficiency: str
+
+
+class StrategyComparisonResponse(BaseModel):
+    run_id: str
+    symbols: list[str]
+    timeframe: str
+    start_date: str
+    end_date: str
+    benchmark_symbol: str | None
+    items: list[StrategyComparisonItemResponse]
+    warnings: list[str]
+
+
+class ResearchRunSummaryResponse(OrmResponse):
+    id: str
+    run_type: str
+    strategy_code: str
+    strategy_category: str
+    universe_mode: str
+    symbols_json: str
+    benchmark_symbol: str | None
+    timeframe: str
+    start_date: str | None
+    end_date: str | None
+    initial_cash: Decimal
+    fee_bps: Decimal
+    slippage_bps: Decimal
+    parameters_json: str
+    status: str
+    sample_sufficiency: str
+    total_return_pct: Decimal | None
+    cagr_pct: Decimal | None
+    max_drawdown_pct: Decimal | None
+    sharpe_ratio: Decimal | None
+    sortino_ratio: Decimal | None
+    win_rate_pct: Decimal | None
+    profit_factor: Decimal | None
+    trade_count: int
+    created_at: datetime
+
+
+class ResearchRunDetailResponse(ResearchRunSummaryResponse):
+    summary_json: str
 
 
 class PaperWorkflowRunRequest(StrictModel):

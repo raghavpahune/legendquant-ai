@@ -193,6 +193,9 @@ class MinerviniTrendTemplateStrategy(BaseStrategy):
                 "Trend-following equity momentum strategy designed for established Stage 2 uptrends; "
                 "stays out during Stage 1/3/4 markets; subject to pullback/gap risk in reversal regimes."
             ),
+            research_category="Trend Following",
+            required_indicators=("SMA(50)", "SMA(150)", "SMA(200)", "52W High/Low", "Weighted RS(252)"),
+            risk_rules_summary=f"Swing-low stop capped at {p.max_stop_fraction:.1%} initial risk; Risk Engine enforces max drawdown, daily loss & cash caps.",
             known_limitations=(
                 "Requires at least 252 trading bars; cannot classify newly listed equities without sufficient history.",
                 "True IBD RS rating compares every listed stock simultaneously; when only a single benchmark index is provided, RS falls back to multi-horizon excess return vs that benchmark.",

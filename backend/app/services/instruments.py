@@ -1,9 +1,11 @@
 """Instrument registry service with strict synthetic vs real provenance checks."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.money import money
 from app.models.tables import Instrument, InstrumentSymbolMapping
 from app.services.exceptions import ProvenanceMismatchError
 
@@ -20,6 +22,7 @@ def get_or_create_instrument(
     sector: str | None = None,
     isin: str | None = None,
     lot_size: int = 1,
+    market_cap: Decimal | None = None,
     allow_real_provenance_coexistence: bool = False,
 ) -> Instrument:
     clean_symbol = symbol.strip().upper()
@@ -39,6 +42,7 @@ def get_or_create_instrument(
 
     clean_sector = sector.strip() if isinstance(sector, str) and sector.strip() else None
     clean_isin = isin.strip().upper() if isinstance(isin, str) and isin.strip() else None
+    clean_mcap = money(market_cap, allow_negative=False) if market_cap is not None else None
 
     existing = session.scalar(
         select(Instrument).where(
@@ -69,6 +73,8 @@ def get_or_create_instrument(
             existing.isin = clean_isin
         if lot_size > 1 and existing.lot_size == 1:
             existing.lot_size = lot_size
+        if clean_mcap is not None and existing.market_cap is None:
+            existing.market_cap = clean_mcap
         session.flush()
         return existing
 
@@ -82,6 +88,7 @@ def get_or_create_instrument(
         sector=clean_sector,
         isin=clean_isin,
         lot_size=lot_size,
+        market_cap=clean_mcap,
     )
     session.add(instrument)
     session.flush()

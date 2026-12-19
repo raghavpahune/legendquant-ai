@@ -61,6 +61,9 @@ class StrategyMetadata:
     risk_profile: str
     known_limitations: tuple[str, ...]
     live_trading_enabled: bool = False
+    research_category: str = "Trend Following"
+    required_indicators: tuple[str, ...] = ()
+    risk_rules_summary: str = ""
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,7 @@ class StrategyEvaluationInput:
     open_entry_price: Decimal | None = None
     open_stop_price: Decimal | None = None
     seen_signal_ids: frozenset[str] = field(default_factory=frozenset)
+    prevalidated: bool = False
 
 
 @dataclass(frozen=True)
@@ -218,7 +222,11 @@ class BaseStrategy(ABC):
 
         # Structural anti-lookahead slice: future bars after `end_idx` are dropped before indicators run
         causal_bars = list(bars[: end_idx + 1])
-        issues = _validate_bar_sequence(causal_bars, label="bars")
+        issues = (
+            []
+            if eval_input.prevalidated
+            else _validate_bar_sequence(causal_bars, label="bars")
+        )
 
         if eval_input.open_entry_price is not None:
             try:
@@ -298,11 +306,16 @@ class BaseStrategy(ABC):
 
         causal_bench: list[Bar] = []
         if not issues:
-            current_utc = _parse_utc(causal_bars[-1].bar_time)
-            causal_bench, bench_issues = _causal_benchmark_slice(
-                eval_input.benchmark_bars, max_bar_time=current_utc
-            )
-            issues.extend(bench_issues)
+            if eval_input.prevalidated:
+                causal_bench = (
+                    list(eval_input.benchmark_bars) if eval_input.benchmark_bars else []
+                )
+            else:
+                current_utc = _parse_utc(causal_bars[-1].bar_time)
+                causal_bench, bench_issues = _causal_benchmark_slice(
+                    eval_input.benchmark_bars, max_bar_time=current_utc
+                )
+                issues.extend(bench_issues)
 
         return causal_bars, causal_bench, issues
 

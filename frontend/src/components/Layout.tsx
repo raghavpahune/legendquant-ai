@@ -11,6 +11,7 @@ const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'strategies', label: 'Strategy Library' },
   { id: 'scanner', label: 'Market Scanner' },
   { id: 'data-manager', label: 'Data Manager' },
+  { id: 'research', label: 'Quant Research' },
   { id: 'risk', label: 'Risk Management' },
   { id: 'paper', label: 'Paper Trading' },
   { id: 'backtesting', label: 'Backtesting' },
