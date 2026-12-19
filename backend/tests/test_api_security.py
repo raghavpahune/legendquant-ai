@@ -204,3 +204,33 @@ def test_authenticate_session_health_details_with_and_without_lifespan(
         if engine is not None:
             engine.dispose()
 
+
+def test_swagger_docs_redoc_and_openapi_endpoints_preserve_security(
+    tmp_path: Path,
+) -> None:
+    secret_token = "swagger-docs-secret-token"
+    client, engine = _make_client(tmp_path, api_token=secret_token)
+    try:
+        docs_resp = client.get("/docs")
+        assert docs_resp.status_code == 200
+        assert "/openapi.json" in docs_resp.text
+        assert secret_token not in docs_resp.text
+
+        redoc_resp = client.get("/redoc")
+        assert redoc_resp.status_code == 200
+        assert "/openapi.json" in redoc_resp.text
+        assert secret_token not in redoc_resp.text
+
+        schema_resp = client.get("/openapi.json")
+        assert schema_resp.status_code == 200
+        payload = schema_resp.json()
+        assert "/api/v1/health" in payload["paths"]
+        assert "/api/v1/strategies/catalog" in payload["paths"]
+        assert secret_token not in schema_resp.text
+
+        # Protected endpoints stay fail-closed even when docs are served
+        assert client.get("/api/v1/strategies/catalog").status_code == 401
+    finally:
+        engine.dispose()
+
+

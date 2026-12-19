@@ -78,8 +78,9 @@ def create_app(
     app = FastAPI(
         title="LegendQuant AI Paper-Trading API",
         version=__version__,
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
         lifespan=lifespan,
     )
     app.state.settings = resolved_settings
