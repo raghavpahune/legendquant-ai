@@ -83,3 +83,12 @@ API Request -> normalize symbol/exchange -> resolve stored InstrumentSymbolMappi
 | `GET /api/v1/instruments/{instrument_id}/mappings` | Lists provider symbol/token mappings (`provider_symbol`, `provider_token`) for an instrument. |
 | `POST /api/v1/instruments/{instrument_id}/mappings` | Creates/updates a provider mapping and rejects cross-instrument symbol conflicts. |
 | `GET /api/v1/instruments/{instrument_id}/corporate-actions` | Lists persisted corporate actions (dividends, splits, bonuses) for an instrument. |
+| `GET /api/v1/market-data/candles` | Lists persisted raw candles (`resolved=false`), or deterministically resolved & optionally CA-adjusted bars (`resolved=true&adjustment_mode=unadjusted|split_bonus|split_bonus_dividend`). |
+
+---
+
+## 5. Deterministic Multi-Source Resolution (Phase 4G-1A)
+
+- **Default Real Source Priority:** `("kite_connect", "upstox", "angel_one", "historical_csv", "mock")` (`DEFAULT_REAL_SOURCE_PRIORITY` in `backend/app/services/market_data.py`).
+- **Session vs. Instant Bucketing:** Daily/weekly series (`1d`, `1w`) resolve by `Asia/Kolkata` local session date (`Kite Connect 00:00 IST` and `historical_csv 09:15 IST` collapse onto the same trading session without duplicate timestamps); intraday timeframes resolve by UTC instant.
+- **Strict Provenance Isolation & Warnings:** Real instruments exclude `sample_file` rows (`excluded_provenance_violation`), while synthetic sample instruments accept only `sample_file`. Excluded overlapping sources and differing OHLCV snapshots emit explicit diagnostics in scanner, research, and execution paths.

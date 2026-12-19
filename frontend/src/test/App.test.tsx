@@ -945,6 +945,22 @@ describe('App Navigation and Safety Badges', () => {
       ],
       skipped_symbols: [],
       warnings: [],
+      adjustment_mode: 'split_bonus',
+      applied_corporate_actions: [
+        {
+          symbol: 'TCS@NSE',
+          action_id: 'ca-1',
+          action_type: 'split',
+          ex_date: '2024-06-10',
+          share_factor: '2.000000',
+          price_factor: '0.500000',
+          cash_amount: null,
+          source: 'historical_csv',
+          bars_affected: 110,
+          notes: '2:1 split',
+        },
+      ],
+      position_adjustments: [],
     };
     const cmpResp: StrategyComparisonResult = {
       run_id: 'run-cmp-1',
@@ -1081,6 +1097,8 @@ describe('App Navigation and Safety Badges', () => {
     await waitFor(() => {
       expect(btSpy).toHaveBeenCalledTimes(1);
       expect(screen.getByText(/Market-Regime Performance Breakdown/i)).toBeInTheDocument();
+      expect(screen.getByText(/Corporate Action Adjustments Applied/i)).toBeInTheDocument();
+      expect(screen.getByText('2.000000')).toBeInTheDocument();
       expect(
         screen.getByRole('img', { name: /quant_momentum \(2024-01-01 to 2025-01-10\) chart/i }),
       ).toBeInTheDocument();
@@ -1119,5 +1137,66 @@ describe('App Navigation and Safety Badges', () => {
     // Theme switch works on Quant Research page without errors
     fireEvent.click(screen.getByRole('button', { name: /Switch to Dark Mode/i }));
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('supports Positions corporate-action reconciliation and fractional entitlement display', async () => {
+    const client = createStubClient();
+    vi.spyOn(client, 'listInstruments').mockResolvedValue([
+      {
+        id: 'inst-wipro',
+        symbol: 'WIPRO',
+        exchange: 'NSE',
+        name: 'Wipro Limited',
+        currency: 'INR',
+        is_sample: 0,
+        provenance: 'historical_import',
+        created_at: '2026-12-19T13:55:00Z',
+      },
+    ]);
+    vi.spyOn(client, 'listPositions').mockResolvedValue([
+      {
+        id: 'pos-wipro',
+        account_id: 'acct-demo',
+        instrument_id: 'inst-wipro',
+        strategy_code: 'minervini',
+        entry_order_id: 'ord-1',
+        exit_order_id: null,
+        side: 'long',
+        quantity: 16,
+        average_price: '1000.0000',
+        stop_price: '920.0000',
+        target_price: '1200.0000',
+        original_quantity: 11,
+        original_average_price: '1500.0000',
+        original_stop_price: '1380.0000',
+        original_target_price: '1800.0000',
+        fractional_entitlement: '0.500000',
+        status: 'open',
+        opened_at: '2024-01-10T03:45:00Z',
+        closed_at: null,
+        realized_pnl: '0.00',
+      },
+    ]);
+    const reconcileSpy = vi.spyOn(client, 'reconcilePositionCorporateActions').mockResolvedValue({
+      account_id: 'acct-demo',
+      applied_count: 1,
+      adjustments: [],
+    });
+
+    render(<App initialClient={client} initialToken="tok" />);
+    await waitFor(() => {
+      expect(screen.getByText(/SYNTHETIC DEMO ACCOUNT/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Positions' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Orig 11 @ ₹1500.0000/i)).toBeInTheDocument();
+      expect(screen.getByText(/\+0.500000 frac \(no cash-in-lieu\)/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Reconcile Corporate Actions/i }));
+    await waitFor(() => {
+      expect(reconcileSpy).toHaveBeenCalledWith('acct-demo');
+    });
   });
 });

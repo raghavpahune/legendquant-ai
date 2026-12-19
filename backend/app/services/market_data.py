@@ -1,6 +1,6 @@
 """Market-data ingestion, provider persistence, corporate actions, and candle retrieval."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 
@@ -16,6 +16,12 @@ from app.market_data.calendar import (
     is_indian_session_time,
     missing_exchange_sessions,
     normalize_exchange_symbol,
+)
+from app.market_data.corporate_actions import (
+    AdjustedSeriesResult,
+    AdjustmentMode,
+    adjust_bars_for_corporate_actions,
+    to_corporate_action_inputs,
 )
 from app.market_data.providers import (
     CorporateActionRecord,
@@ -38,6 +44,26 @@ from app.models.tables import (
 )
 from app.services.exceptions import ProvenanceMismatchError
 from app.services.instruments import get_or_create_instrument, register_instrument_mapping
+
+
+DEFAULT_REAL_SOURCE_PRIORITY: tuple[str, ...] = (
+    "kite_connect",
+    "upstox",
+    "angel_one",
+    "historical_csv",
+    "mock",
+)
+SAMPLE_SOURCE = "sample_file"
+
+
+@dataclass(frozen=True)
+class ResolvedCandleSeries:
+    bars: list[Bar]
+    selected_sources: list[str]
+    excluded_sources: dict[str, int]
+    conflict_count: int
+    warnings: list[str]
+    source_priority: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -186,42 +212,240 @@ def ingest_bars(
     return instrument, created
 
 
+def _source_rank(source: str, priority: tuple[str, ...]) -> tuple[int, str]:
+    clean = source.strip()
+    if clean in priority:
+        return (priority.index(clean), clean)
+    return (len(priority), clean)
+
+
+def _candle_to_bar(instrument: Instrument, row: Candle) -> Bar:
+    return Bar(
+        symbol=instrument.symbol,
+        exchange=instrument.exchange,
+        timeframe=row.timeframe,
+        bar_time=row.bar_time.astimezone(timezone.utc).isoformat(),
+        open=price(row.open),
+        high=price(row.high),
+        low=price(row.low),
+        close=price(row.close),
+        volume=row.volume,
+        source=row.source,
+        quality_status=row.quality_status,
+    )
+
+
+def resolve_candles_as_bars(
+    session: Session,
+    *,
+    instrument: Instrument,
+    timeframe: str = "1d",
+    source: str | None = None,
+    source_priority: Sequence[str] | None = None,
+) -> ResolvedCandleSeries:
+    """Resolve persisted candles deterministically into one bar per timestamp/session.
+
+    Rules:
+    - Synthetic sample instruments (`is_sample == 1` or `provenance == 'synthetic_sample'`)
+      strictly accept only `sample_file` bars. Non-sample sources fail closed when
+      explicitly requested or are quarantined with explicit warnings if present on disk.
+    - Real NSE/BSE instruments (`is_sample == 0`) strictly reject/exclude `sample_file`.
+    - Across multiple real providers covering the same UTC instant (or same `Asia/Kolkata`
+      session date for `'1d'`/`'1w'` bars), the highest-priority valid source wins
+      (`DEFAULT_REAL_SOURCE_PRIORITY` by default), excluded counts and OHLCV conflicts
+      are recorded in `warnings`, and output bars remain strictly chronological.
+    """
+    is_synthetic = instrument.is_sample == 1 or instrument.provenance == "synthetic_sample"
+    clean_tf = timeframe.strip()
+    if source is not None:
+        clean_src = source.strip()
+        if is_synthetic and clean_src != SAMPLE_SOURCE:
+            raise ProvenanceMismatchError(
+                f"Synthetic instrument {instrument.symbol}@{instrument.exchange} cannot load source '{clean_src}'."
+            )
+        if not is_synthetic and clean_src == SAMPLE_SOURCE:
+            raise ProvenanceMismatchError(
+                f"Real instrument {instrument.symbol}@{instrument.exchange} cannot load '{SAMPLE_SOURCE}'."
+            )
+        priority_tuple: tuple[str, ...] = (clean_src,)
+    elif is_synthetic:
+        priority_tuple = (SAMPLE_SOURCE,)
+    elif source_priority is not None:
+        priority_tuple = tuple(s.strip() for s in source_priority if s and s.strip())
+    else:
+        priority_tuple = DEFAULT_REAL_SOURCE_PRIORITY
+
+    stmt = (
+        select(Candle)
+        .where(
+            Candle.instrument_id == instrument.id,
+            Candle.timeframe == clean_tf,
+        )
+        .order_by(Candle.bar_time.asc(), Candle.source.asc())
+    )
+    if source is not None:
+        stmt = stmt.where(Candle.source == source.strip())
+
+    raw_rows = list(session.scalars(stmt).all())
+    warnings: list[str] = []
+    valid_rows: list[Candle] = []
+    contaminated_counts: dict[str, int] = {}
+
+    for row in raw_rows:
+        if is_synthetic and row.source != SAMPLE_SOURCE:
+            contaminated_counts[row.source] = contaminated_counts.get(row.source, 0) + 1
+            continue
+        if not is_synthetic and row.source == SAMPLE_SOURCE:
+            contaminated_counts[row.source] = contaminated_counts.get(row.source, 0) + 1
+            continue
+        valid_rows.append(row)
+
+    for bad_src, cnt in sorted(contaminated_counts.items()):
+        warnings.append(
+            f"excluded_provenance_violation:{bad_src} ({cnt} bars blocked to preserve synthetic/real isolation)"
+        )
+
+    is_session_bucketed = clean_tf in {"1d", "1w"}
+    buckets: dict[object, list[Candle]] = {}
+    for row in valid_rows:
+        utc_dt = row.bar_time.astimezone(timezone.utc)
+        key: object = utc_dt.astimezone(MARKET_TZ).date() if is_session_bucketed else utc_dt
+        buckets.setdefault(key, []).append(row)
+
+    resolved_bars: list[Bar] = []
+    selected_sources_set: set[str] = set()
+    excluded_sources: dict[str, int] = {}
+    conflict_count = 0
+    conflict_samples: list[str] = []
+
+    for bucket_key in sorted(buckets.keys()):
+        candidates = buckets[bucket_key]
+        ranked = sorted(
+            candidates,
+            key=lambda r: (
+                _source_rank(r.source, priority_tuple),
+                r.bar_time.astimezone(timezone.utc),
+            ),
+        )
+        winner = ranked[0]
+        selected_sources_set.add(winner.source)
+        winner_ohlcv = (
+            price(winner.open),
+            price(winner.high),
+            price(winner.low),
+            price(winner.close),
+            winner.volume,
+        )
+        winner_label = (
+            winner.bar_time.astimezone(MARKET_TZ).date().isoformat()
+            if is_session_bucketed
+            else winner.bar_time.astimezone(timezone.utc).isoformat()
+        )
+        bucket_had_conflict = False
+        for loser in ranked[1:]:
+            excluded_sources[loser.source] = excluded_sources.get(loser.source, 0) + 1
+            loser_ohlcv = (
+                price(loser.open),
+                price(loser.high),
+                price(loser.low),
+                price(loser.close),
+                loser.volume,
+            )
+            if loser_ohlcv != winner_ohlcv:
+                bucket_had_conflict = True
+                if len(conflict_samples) < 5:
+                    conflict_samples.append(
+                        f"{winner_label} (kept {winner.source} close={winner_ohlcv[3]}, excluded {loser.source} close={loser_ohlcv[3]})"
+                    )
+        if bucket_had_conflict:
+            conflict_count += 1
+        resolved_bars.append(_candle_to_bar(instrument, winner))
+
+    if excluded_sources:
+        summary_excl = ", ".join(
+            f"{src}={cnt}" for src, cnt in sorted(excluded_sources.items())
+        )
+        warnings.append(
+            f"source_resolution_excluded_overlap: kept {sorted(selected_sources_set)} over {summary_excl}"
+        )
+    if conflict_count > 0:
+        warnings.append(
+            f"conflicting_source_ohlcv:{conflict_count} timestamps disagreed ({'; '.join(conflict_samples)})"
+        )
+
+    return ResolvedCandleSeries(
+        bars=resolved_bars,
+        selected_sources=sorted(selected_sources_set),
+        excluded_sources=excluded_sources,
+        conflict_count=conflict_count,
+        warnings=warnings,
+        source_priority=priority_tuple,
+    )
+
+
+def resolve_latest_bar(
+    session: Session,
+    *,
+    instrument: Instrument,
+    timeframe: str = "1d",
+    source: str | None = None,
+    source_priority: Sequence[str] | None = None,
+) -> Bar | None:
+    """Return the latest deterministically resolved candle bar for an instrument."""
+    resolved = resolve_candles_as_bars(
+        session,
+        instrument=instrument,
+        timeframe=timeframe,
+        source=source,
+        source_priority=source_priority,
+    )
+    return resolved.bars[-1] if resolved.bars else None
+
+
+def resolve_adjusted_bars(
+    session: Session,
+    *,
+    instrument: Instrument,
+    timeframe: str = "1d",
+    source: str | None = None,
+    source_priority: Sequence[str] | None = None,
+    adjustment_mode: AdjustmentMode = "split_bonus",
+    as_of_date: date | None = None,
+) -> tuple[ResolvedCandleSeries, AdjustedSeriesResult]:
+    """Load deterministically resolved bars and build a separate CA-adjusted research view."""
+    resolved = resolve_candles_as_bars(
+        session,
+        instrument=instrument,
+        timeframe=timeframe,
+        source=source,
+        source_priority=source_priority,
+    )
+    db_actions = list_corporate_actions(session, instrument_id=instrument.id)
+    adjusted = adjust_bars_for_corporate_actions(
+        resolved.bars,
+        to_corporate_action_inputs(db_actions),
+        mode=adjustment_mode,
+        as_of_date=as_of_date,
+    )
+    return resolved, adjusted
+
+
 def load_candles_as_bars(
     session: Session,
     *,
     instrument: Instrument,
     timeframe: str = "1d",
     source: str | None = None,
+    source_priority: Sequence[str] | None = None,
 ) -> list[Bar]:
-    """Load persisted candles ordered chronologically in UTC as domain Bar objects."""
-    stmt = (
-        select(Candle)
-        .where(
-            Candle.instrument_id == instrument.id,
-            Candle.timeframe == timeframe,
-        )
-        .order_by(Candle.bar_time.asc())
-    )
-    if source is not None:
-        stmt = stmt.where(Candle.source == source)
-
-    rows = list(session.scalars(stmt).all())
-    return [
-        Bar(
-            symbol=instrument.symbol,
-            exchange=instrument.exchange,
-            timeframe=row.timeframe,
-            bar_time=row.bar_time.astimezone(timezone.utc).isoformat(),
-            open=price(row.open),
-            high=price(row.high),
-            low=price(row.low),
-            close=price(row.close),
-            volume=row.volume,
-            source=row.source,
-            quality_status=row.quality_status,
-        )
-        for row in rows
-    ]
+    """Load chronologically ordered canonical bars using deterministic source resolution."""
+    return resolve_candles_as_bars(
+        session,
+        instrument=instrument,
+        timeframe=timeframe,
+        source=source,
+        source_priority=source_priority,
+    ).bars
 
 
 def record_corporate_actions(
@@ -395,13 +619,19 @@ def get_data_coverage(session: Session) -> list[InstrumentCoverageSummary]:
             invalid_logged = sum(lg.invalid_bars_count for lg in tf_logs)
 
             if rows:
-                bar_times_ist = [r.bar_time.astimezone(MARKET_TZ).isoformat() for r in rows]
+                resolved = resolve_candles_as_bars(session, instrument=inst, timeframe=tf)
+                resolved_times_ist = [
+                    parse_timestamp(b.bar_time).astimezone(MARKET_TZ).isoformat()
+                    for b in resolved.bars
+                ]
                 missing = (
-                    missing_exchange_sessions(bar_times_ist, exchange=inst.exchange, timeframe="1d")
+                    missing_exchange_sessions(
+                        resolved_times_ist, exchange=inst.exchange, timeframe="1d"
+                    )
                     if tf == "1d"
                     else []
                 )
-                dup_series = len(duplicate_timestamps(bar_times_ist))
+                dup_series = sum(resolved.excluded_sources.values())
                 invalid_stored = sum(
                     1
                     for r in rows
@@ -409,8 +639,17 @@ def get_data_coverage(session: Session) -> list[InstrumentCoverageSummary]:
                     or r.quality_status != "ok"
                 )
                 sources = sorted({r.source for r in rows})
-                earliest_bt = rows[0].bar_time.astimezone(timezone.utc)
-                latest_bt = rows[-1].bar_time.astimezone(timezone.utc)
+                earliest_bt = (
+                    parse_timestamp(resolved.bars[0].bar_time).astimezone(timezone.utc)
+                    if resolved.bars
+                    else rows[0].bar_time.astimezone(timezone.utc)
+                )
+                latest_bt = (
+                    parse_timestamp(resolved.bars[-1].bar_time).astimezone(timezone.utc)
+                    if resolved.bars
+                    else rows[-1].bar_time.astimezone(timezone.utc)
+                )
+                canonical_count = len(resolved.bars)
             else:
                 missing = []
                 dup_series = 0
@@ -418,6 +657,7 @@ def get_data_coverage(session: Session) -> list[InstrumentCoverageSummary]:
                 sources = []
                 earliest_bt = None
                 latest_bt = None
+                canonical_count = 0
 
             coverage.append(
                 InstrumentCoverageSummary(
@@ -430,7 +670,7 @@ def get_data_coverage(session: Session) -> list[InstrumentCoverageSummary]:
                     sector=inst.sector,
                     isin=inst.isin,
                     timeframe=tf,
-                    candle_count=len(rows),
+                    candle_count=canonical_count,
                     earliest_bar_time=earliest_bt,
                     latest_bar_time=latest_bt,
                     sources=sources,

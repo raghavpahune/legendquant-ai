@@ -1,10 +1,11 @@
 # Database Schema (`backend/app/models/tables.py`)
 
-This document describes the active 16-table Phase 4F schema supporting paper-trading persistence, NSE/BSE market-data provider metadata, and quantitative research history in SQLite (default) and PostgreSQL 16 (migration head: `0004_phase4f_research_engine`).
+This document describes the active 17-table Phase 4G-1A schema supporting paper-trading persistence, NSE/BSE market-data provider metadata, corporate-action position continuity, and quantitative research history in SQLite (default) and PostgreSQL 16 (migration head: `0005_phase4g1a_corporate_actions`).
 
 ## Financial & Timestamp Type Conventions
 
-- **Prices (`Numeric(18, 4)`):** Stored as exact fixed-point decimals (`open`, `high`, `low`, `close`, `limit_price`, `stop_price`, `price`, `average_price`, `target_price`, `entry_price`, `exit_price`).
+- **Prices (`Numeric(18, 4)`):** Stored as exact fixed-point decimals (`open`, `high`, `low`, `close`, `limit_price`, `stop_price`, `price`, `average_price`, `target_price`, `original_average_price`, `original_stop_price`, `original_target_price`, `entry_price`, `exit_price`).
+- **Share Entitlement Factors & Fractional Carry (`Numeric(18, 6)`):** `fractional_entitlement`, `share_factor`, `fractional_delta`, `before_fractional_entitlement`, `after_fractional_entitlement`.
 - **Cash, Fees, Slippage, P&L (`Numeric(18, 2)`):** Stored as exact 2-decimal currency values (`initial_cash`, `cash`, `peak_equity`, `potential_loss`, `fees`, `slippage`, `realized_pnl`, `gross_pnl`, `net_pnl`).
 - **Fractions & Probabilities (`Numeric(10, 6)`):** `risk_fraction`, `stop_fraction`, `max_daily_loss_fraction`, `max_drawdown_fraction`, `probability`.
 - **Timestamps (`UTCDateTime`):** Custom SQLAlchemy `TypeDecorator` over `DateTime(timezone=True)` that converts timezone-aware inputs to UTC before persistence and guarantees timezone-aware UTC `datetime` values on read in both SQLite and PostgreSQL.
@@ -60,14 +61,19 @@ This document describes the active 16-table Phase 4F schema supporting paper-tra
 13. **`positions`**
     - FKs: `account_id`, `instrument_id`, `entry_order_id -> orders.id`, `exit_order_id -> orders.id`.
     - Indexes: `ix_positions_account_status`, partial unique index `uq_positions_open_account_instrument_strategy` (`WHERE status = 'open'`).
-    - Checks: valid `side` & `status`, state consistency (`open` requires `quantity > 0 AND closed_at IS NULL`; `closed` requires `quantity = 0 AND closed_at IS NOT NULL`).
-14. **`journal_entries`**
+    - Corporate-action continuity columns *(Phase 4G-1A)*: nullable `original_quantity`, `original_average_price`, `original_stop_price`, `original_target_price`, plus non-negative `fractional_entitlement` (`Numeric(18, 6)`, default `0.000000`) so split/bonus adjustments preserve original order entry scale and explicit fractional remainder without fabricating cash-in-lieu.
+    - Checks: valid `side` & `status`, `fractional_entitlement >= 0`, state consistency (`open` requires `quantity > 0 AND closed_at IS NULL`; `closed` requires `quantity = 0 AND closed_at IS NOT NULL`).
+14. **`position_corporate_actions`** *(Phase 4G-1A)*
+    - FKs: `account_id -> accounts.id`, `position_id -> positions.id`, `corporate_action_id -> corporate_actions.id`.
+    - Unique: `(position_id, corporate_action_id)` (`uq_pos_corp_action_once`) — guarantees idempotent continuity reconciliation across ex-dates and app restarts.
+    - Snapshots `before_*` and `after_*` values for `quantity`, `average_price`, `stop_price`, `target_price`, `fractional_entitlement`, `share_factor`, and `fractional_delta`.
+15. **`journal_entries`**
     - FKs: `account_id`, `position_id`, `entry_order_id`, `exit_order_id`.
     - Unique: `(account_id, strategy_code, symbol, signal_time, exit_time)` (`uq_journal_signal`) — isolates accounts and preserves partial-exit tranches.
     - Checks: `quantity > 0`, `fees >= 0`, `slippage >= 0`.
-15. **`audit_logs`**
-    - Optional FK: `account_id -> accounts.id`. Preserved even on synthetic demo account resets.
-16. **`research_runs`** *(Phase 4F)*
+16. **`audit_logs`**
+    - Optional FK: `account_id -> accounts.id`. Preserved even on synthetic demo account resets and updated with `position_corporate_action` continuity events.
+17. **`research_runs`** *(Phase 4F)*
     - Persisted quantitative research outputs across `run_type IN ('scanner', 'backtest', 'walk_forward', 'comparison')`.
     - Tracks `strategy_code`, `strategy_category`, `universe_mode`, `symbols_json`, `benchmark_symbol`, `timeframe`, `[start_date, end_date]`, `initial_cash` (`Numeric(18, 2)`), `fee_bps` & `slippage_bps` (`Numeric(10, 4)`), `parameters_json`, `sample_sufficiency`, headline performance columns (`total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe_ratio`, `sortino_ratio`, `win_rate_pct`, `profit_factor`, `trade_count`), and `summary_json` payload.
 

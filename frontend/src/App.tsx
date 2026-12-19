@@ -460,6 +460,12 @@ export function App({
               await refreshAccountScoped(selectedAccountId);
             }, 'Closed open position and recorded trade journal entry.');
           }}
+          onReconcileCorporateActions={async () => {
+            await runAction(async () => {
+              await client.reconcilePositionCorporateActions(selectedAccountId);
+              await refreshAccountScoped(selectedAccountId);
+            }, 'Reconciled open positions for corporate actions across ex-dates.');
+          }}
         />
       )}
 

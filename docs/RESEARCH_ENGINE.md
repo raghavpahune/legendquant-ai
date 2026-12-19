@@ -1,6 +1,6 @@
-# Quantitative Research Engine & Multi-Stock Intelligence (Phase 4F)
+# Quantitative Research Engine, Candle Resolution & Corporate Actions (Phase 4F–4G-1A)
 
-This document specifies the causal research engine, multi-stock scanner, walk-forward validation, and honest performance analytics implemented under `backend/app/research/`, `backend/app/services/research.py`, and `backend/app/api/routers/research.py`.
+This document specifies the deterministic candle source resolution, Decimal corporate-action adjustment engine, open-position continuity layer, causal research engine, multi-stock scanner, and walk-forward validation under `backend/app/market_data/corporate_actions.py`, `backend/app/services/market_data.py`, `backend/app/services/positions.py`, `backend/app/research/`, and `backend/app/api/routers/research.py`.
 
 ---
 
@@ -15,9 +15,17 @@ This document specifies the causal research engine, multi-stock scanner, walk-fo
    - `run_walk_forward_validation()` divides chronological bars into rolling folds separated by an explicit configurable `embargo_bars` gap between each fold's Train end and Out-of-Sample (OOS) Test start.
    - Parameter selection runs strictly inside each fold's Train window. Only the winning parameter configuration is frozen and evaluated on the embargoed OOS Test fold.
    - Combined OOS metrics, train-vs-OOS degradation ratio, and explicit overfitting warnings (`IS >> OOS` or insufficient trade count) are computed without ever tuning on test bars.
-3. **Provenance Separation & Non-Fabrication:**
+3. **Provenance Separation, Source Resolution & Non-Fabrication:**
+   - `resolve_candles_as_bars()` produces one canonical chronological bar per trading session (`Asia/Kolkata` local date for `1d`/`1w`) or UTC instant (`intraday`) with deterministic real priority `kite_connect > upstox > angel_one > historical_csv > mock`.
+   - Real instruments strictly block/quarantine `sample_file` rows (`excluded_provenance_violation`); synthetic sample instruments accept only `sample_file`. Excluded overlaps and conflicting OHLCV values are surfaced as explicit warnings rather than silently silently selecting unstable rows.
    - `MultiStockScanFilters.provenance_mode` defaults to `'real_only'`, keeping `LQDEMO@SAMPLE` excluded unless `include_sample=True` or `'all'`/`'synthetic_sample'` is explicitly requested.
    - Nullable `instruments.market_cap` is never fabricated; when a market-cap filter is applied and an instrument lacks stored market cap, it is excluded honestly and counted in `excluded_missing_market_cap`.
+4. **Corporate Action Adjustment Formulas & Continuity (`Phase 4G-1A`):**
+   - **Immutability:** Raw `candles` rows in DB and `raw_bars` stay immutable; adjusted research series are materialized separately by `adjust_bars_for_corporate_actions()` strictly for `bar_date < ex_date` when `ex_date <= causal_cutoff`. Pre-adjusted bars or repeated action IDs fail closed against double adjustment (`DoubleAdjustmentError`).
+   - **Stock Splits (`action_type='split'`):** `share_factor = ratio_numerator / ratio_denominator`, `price_factor = 1 / share_factor`. (e.g., `2:1` -> `2x` volume / `0.5x` pre-ex OHLC).
+   - **Bonus Issues (`action_type='bonus'`):** Indian exchange convention where `ratio_numerator` = free bonus shares per `ratio_denominator` held shares -> `share_factor = (held + bonus) / held`, `price_factor = 1 / share_factor` (e.g., `1:1` -> `2x`; `1:2` -> `1.5x`).
+   - **Dividends (`action_type='dividend'`):** Applied only when `mode='split_bonus_dividend'` using `price_factor = (C_prev - cash_amount) / C_prev` against the immediately preceding raw close (volume factor `1`). In default `'split_bonus'` mode, dividends leave prices untouched and emit a disclosure warning.
+   - **Open-Position Continuity:** Both DB paper positions (`apply_corporate_actions_to_position`, `PositionCorporateAction`) and `'unadjusted'` research simulations adjust open `quantity`, `average_price`, `stop_price`, and `target_price` before open-of-bar stop checks across crossed ex-dates, track unliquidated `fractional_entitlement` explicitly, and never invent cash-in-lieu credits.
 
 ---
 

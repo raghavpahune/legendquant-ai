@@ -72,6 +72,7 @@ class UTCDateTime(TypeDecorator):
 PRICE_NUMERIC = Numeric(18, 4, asdecimal=True)
 MONEY_NUMERIC = Numeric(18, 2, asdecimal=True)
 FRACTION_NUMERIC = Numeric(10, 6, asdecimal=True)
+ENTITLEMENT_NUMERIC = Numeric(18, 6, asdecimal=True)
 
 
 class Instrument(Base):
@@ -413,6 +414,7 @@ class Position(Base):
             "OR (status = 'closed' AND quantity = 0 AND closed_at IS NOT NULL)",
             name="ck_positions_state_consistency",
         ),
+        CheckConstraint("fractional_entitlement >= 0", name="ck_positions_frac_nonneg"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -426,6 +428,16 @@ class Position(Base):
     average_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
     stop_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
     target_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    original_quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    original_average_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    original_stop_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    original_target_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    fractional_entitlement: Mapped[Decimal] = mapped_column(
+        ENTITLEMENT_NUMERIC,
+        nullable=False,
+        default=Decimal("0.000000"),
+        server_default="0.000000",
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     opened_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
@@ -435,6 +447,48 @@ class Position(Base):
 
     entry_order: Mapped[Order | None] = relationship("Order", foreign_keys=[entry_order_id])
     exit_order: Mapped[Order | None] = relationship("Order", foreign_keys=[exit_order_id])
+
+
+class PositionCorporateAction(Base):
+    __tablename__ = "position_corporate_actions"
+    __table_args__ = (
+        UniqueConstraint(
+            "position_id",
+            "corporate_action_id",
+            name="uq_pos_corp_action_once",
+        ),
+        CheckConstraint("before_quantity > 0", name="ck_pos_ca_before_qty"),
+        CheckConstraint("after_quantity > 0", name="ck_pos_ca_after_qty"),
+        CheckConstraint("share_factor > 0", name="ck_pos_ca_factor_pos"),
+        CheckConstraint("after_fractional_entitlement >= 0", name="ck_pos_ca_frac_nonneg"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), nullable=False, index=True)
+    position_id: Mapped[str] = mapped_column(ForeignKey("positions.id"), nullable=False, index=True)
+    corporate_action_id: Mapped[str] = mapped_column(
+        ForeignKey("corporate_actions.id"), nullable=False, index=True
+    )
+    action_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    ex_date: Mapped[date] = mapped_column(Date, nullable=False)
+    share_factor: Mapped[Decimal] = mapped_column(ENTITLEMENT_NUMERIC, nullable=False)
+    fractional_delta: Mapped[Decimal] = mapped_column(ENTITLEMENT_NUMERIC, nullable=False)
+    before_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    after_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    before_average_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    after_average_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    before_stop_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    after_stop_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
+    before_target_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    after_target_price: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    before_fractional_entitlement: Mapped[Decimal] = mapped_column(
+        ENTITLEMENT_NUMERIC, nullable=False
+    )
+    after_fractional_entitlement: Mapped[Decimal] = mapped_column(
+        ENTITLEMENT_NUMERIC, nullable=False
+    )
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    applied_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
 
 class JournalEntry(Base):

@@ -212,4 +212,36 @@ describe('LegendQuantClient', () => {
     expect(seen[6].url).toBe('http://127.0.0.1:8000/api/v1/research/runs/run-123');
     vi.unstubAllGlobals();
   });
+
+  it('calls Phase 4G-1A resolved candles and position corporate-action continuity endpoints', async () => {
+    const seen: Array<{ url: string; method: string; auth?: string; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          auth: (init?.headers as Record<string, string>)?.Authorization,
+          body: init?.body ? String(init.body) : undefined,
+        });
+        return new Response(JSON.stringify({ account_id: 'a1', applied_count: 0, adjustments: [] }), {
+          status: 200,
+        });
+      }),
+    );
+
+    const client = new LegendQuantClient('http://127.0.0.1:8000', 'tok-4g1a');
+    await client.listCandles('inst-tcs', '1d', true, 'split_bonus');
+    await client.reconcilePositionCorporateActions('a1', '2024-06-01');
+    await client.getPositionCorporateActions('pos-1');
+
+    expect(seen).toHaveLength(3);
+    expect(seen[0].url).toBe(
+      'http://127.0.0.1:8000/api/v1/market-data/candles?instrument_id=inst-tcs&timeframe=1d&resolved=true&adjustment_mode=split_bonus',
+    );
+    expect(seen[1].url).toBe('http://127.0.0.1:8000/api/v1/positions/reconcile-corporate-actions');
+    expect(JSON.parse(seen[1].body ?? '{}')).toEqual({ account_id: 'a1', as_of_date: '2024-06-01' });
+    expect(seen[2].url).toBe('http://127.0.0.1:8000/api/v1/positions/pos-1/corporate-actions');
+    vi.unstubAllGlobals();
+  });
 });

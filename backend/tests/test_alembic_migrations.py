@@ -9,7 +9,7 @@ from alembic.config import Config
 from sqlalchemy import inspect, text
 
 from app.database.session import make_engine, make_session_factory
-from app.models.tables import Account, Candle, Instrument, JournalEntry
+from app.models.tables import Account, Candle, Instrument, JournalEntry, Position
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,6 +43,7 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         "research_runs",
         "orders",
         "positions",
+        "position_corporate_actions",
         "risk_decisions",
         "risk_limits",
         "signals",
@@ -58,7 +59,22 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
     assert {"stop_price", "strategy_code", "timeframe", "signal_time", "idempotency_key"}.issubset(
         order_cols
     )
+    pos_cols = {col["name"] for col in inspector.get_columns("positions")}
+    assert {
+        "original_quantity",
+        "original_average_price",
+        "original_stop_price",
+        "original_target_price",
+        "fractional_entitlement",
+    }.issubset(pos_cols)
     engine.dispose()
+
+    command.downgrade(cfg, "0004_phase4f_research_engine")
+    engine_v4 = make_engine(db_url)
+    v4_insp = inspect(engine_v4)
+    assert "position_corporate_actions" not in set(v4_insp.get_table_names())
+    assert "fractional_entitlement" not in {col["name"] for col in v4_insp.get_columns("positions")}
+    engine_v4.dispose()
 
     command.downgrade(cfg, "0003_phase4d_market_data_providers")
     engine_v3 = make_engine(db_url)
@@ -139,6 +155,7 @@ def test_alembic_upgrade_preserves_existing_0001_records_without_deletion(tmp_pa
             inst = session.get(Instrument, "inst-1")
             candle = session.get(Candle, "cand-1")
             acct = session.get(Account, "acct-1")
+            pos = session.get(Position, "pos-1")
             journal = session.get(JournalEntry, "jrn-1")
 
             assert inst is not None and inst.provenance == "synthetic_sample"
@@ -152,6 +169,10 @@ def test_alembic_upgrade_preserves_existing_0001_records_without_deletion(tmp_pa
             assert acct.cash == Decimal("989260.67")
             assert acct.peak_equity == Decimal("1000000.00")
             assert acct.account_type == "user_paper"
+
+            assert pos is not None
+            assert pos.fractional_entitlement == Decimal("0.000000")
+            assert pos.original_quantity is None
 
             assert journal is not None
             assert journal.net_pnl == Decimal("-10739.33")

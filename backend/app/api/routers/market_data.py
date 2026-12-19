@@ -1,5 +1,7 @@
 """Market-data ingestion, candle query, and scanner endpoints."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -29,6 +31,7 @@ from app.core.config import Settings
 from app.core.logging import redact_text
 from app.market_data.calendar import normalize_exchange_symbol
 from app.market_data.providers import HistoricalFetchRequest, ProviderRegistry
+from app.market_data.quality import parse_timestamp
 from app.market_data.sample import load_sample_bars
 from app.models.tables import Candle, Instrument
 from app.services import (
@@ -36,6 +39,7 @@ from app.services import (
     ingest_bars,
     ingest_from_provider,
     list_ingestion_logs,
+    resolve_adjusted_bars,
     scan_instruments,
     summarize_provider_logs,
 )
@@ -71,8 +75,44 @@ def list_candles(
     instrument_id: str | None = Query(default=None),
     timeframe: str = Query(default="1d"),
     limit: int = Query(default=200, ge=1, le=2000),
+    resolved: bool = Query(default=False),
+    adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = Query(
+        default="unadjusted"
+    ),
     session: Session = Depends(get_db_session),
 ) -> list[CandleResponse]:
+    if resolved:
+        if instrument_id is None:
+            raise ValueError("instrument_id is required when resolved=true")
+        inst = session.get(Instrument, instrument_id)
+        if inst is None:
+            raise LookupError(f"Instrument not found: {instrument_id}")
+        _res, adj = resolve_adjusted_bars(
+            session,
+            instrument=inst,
+            timeframe=timeframe,
+            adjustment_mode=adjustment_mode,
+        )
+        bars_out = adj.adjusted_bars[:limit]
+        return [
+            CandleResponse(
+                id=f"resolved:{inst.id}:{b.bar_time}",
+                instrument_id=inst.id,
+                timeframe=b.timeframe,
+                bar_time=parse_timestamp(b.bar_time),
+                open=b.open,
+                high=b.high,
+                low=b.low,
+                close=b.close,
+                volume=b.volume,
+                source=b.source,
+                quality_status=b.quality_status,
+                is_adjusted=b.is_adjusted,
+                adjustment_mode=b.adjustment_mode,
+            )
+            for b in bars_out
+        ]
+
     stmt = (
         select(Candle)
         .where(Candle.timeframe == timeframe)

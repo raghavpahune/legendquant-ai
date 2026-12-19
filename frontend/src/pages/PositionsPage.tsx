@@ -5,6 +5,7 @@ interface PositionsPageProps {
   instruments: Instrument[];
   busy: boolean;
   onClosePosition: (positionId: string) => Promise<void>;
+  onReconcileCorporateActions?: () => Promise<void>;
 }
 
 export function PositionsPage({
@@ -12,6 +13,7 @@ export function PositionsPage({
   instruments,
   busy,
   onClosePosition,
+  onReconcileCorporateActions,
 }: PositionsPageProps) {
   const symbolFor = (instId: string) => {
     const inst = instruments.find((i) => i.id === instId);
@@ -24,9 +26,19 @@ export function PositionsPage({
         <div>
           <h2 className="page-title">Positions</h2>
           <p className="page-desc">
-            Open and closed paper positions with entry/exit order provenance, stops, and realized P&L.
+            Open and closed paper positions with entry/exit order provenance, stops, corporate-action continuity, and realized P&amp;L.
           </p>
         </div>
+        {onReconcileCorporateActions && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={busy}
+            onClick={() => void onReconcileCorporateActions()}
+          >
+            Reconcile Corporate Actions
+          </button>
+        )}
       </div>
 
       <div className="card">
@@ -40,7 +52,7 @@ export function PositionsPage({
                   <th>Instrument</th>
                   <th>Strategy</th>
                   <th>Status</th>
-                  <th>Qty</th>
+                  <th>Qty / Frac Entitlement</th>
                   <th>Avg Entry</th>
                   <th>Stop Price</th>
                   <th>Realized P&L</th>
@@ -59,7 +71,21 @@ export function PositionsPage({
                         {pos.status}
                       </span>
                     </td>
-                    <td className="num">{pos.quantity}</td>
+                    <td className="num">
+                      {pos.quantity}
+                      {pos.original_quantity != null && pos.original_quantity !== pos.quantity && (
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          Orig {pos.original_quantity} @ ₹{pos.original_average_price ?? pos.average_price}
+                        </div>
+                      )}
+                      {pos.fractional_entitlement && Number(pos.fractional_entitlement) > 0 && (
+                        <div style={{ marginTop: 2 }}>
+                          <span className="badge badge-warn num">
+                            +{pos.fractional_entitlement} frac (no cash-in-lieu)
+                          </span>
+                        </div>
+                      )}
+                    </td>
                     <td className="num">{pos.average_price}</td>
                     <td className="num">{pos.stop_price}</td>
                     <td className={`num ${Number(pos.realized_pnl) >= 0 ? 'positive' : 'negative'}`}>

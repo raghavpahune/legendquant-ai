@@ -10,11 +10,10 @@ from sqlalchemy.orm import Session
 from app.core.money import fee_cash, money, price, to_decimal
 from app.execution.costs import DEMO_V1, CostSchedule
 from app.execution.live_disabled import live_order_routing_enabled
-from app.market_data.calendar import KNOWN_NSE_BSE_HOLIDAYS
+from app.market_data.calendar import KNOWN_NSE_BSE_HOLIDAYS, MARKET_TZ
 from app.market_data.quality import parse_timestamp, series_issues
 from app.models.tables import (
     Account,
-    Candle,
     Instrument,
     Order,
     Position,
@@ -28,10 +27,15 @@ from app.services.audit import record_audit
 from app.services.exceptions import DuplicateOrderError, LiveAccountForbiddenError
 from app.services.executions import record_execution
 from app.services.journal import record_journal_entry
-from app.services.market_data import load_candles_as_bars
+from app.services.market_data import load_candles_as_bars, resolve_candles_as_bars, resolve_latest_bar
 from app.services.orders import create_order
 from app.services.portfolio import credit_from_sell, debit_for_buy, get_portfolio_summary, update_peak_equity
-from app.services.positions import close_or_reduce_position, get_open_position, open_position
+from app.services.positions import (
+    apply_corporate_actions_to_position,
+    close_or_reduce_position,
+    get_open_position,
+    open_position,
+)
 from app.services.risk_decisions import record_risk_decision, to_domain_limits
 from app.services.signals import record_signal
 from app.services.strategies import ensure_sample_strategy, ensure_strategy_for_code
@@ -88,7 +92,8 @@ def scan_instruments(
     results: list[InstrumentScanItem] = []
 
     for inst in instruments:
-        bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+        resolved = resolve_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+        bars = resolved.bars
         if not bars:
             results.append(
                 InstrumentScanItem(
@@ -106,12 +111,12 @@ def scan_instruments(
                     avg_volume=None,
                     bullish_signal=False,
                     exit_signal=False,
-                    data_issues=["no persisted candles"],
+                    data_issues=["no persisted candles"] + resolved.warnings,
                 )
             )
             continue
 
-        issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe)
+        issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe) + resolved.warnings
         closes = [b.close for b in bars[-PERIOD:]]
         vols = [Decimal(b.volume) for b in bars[-PERIOD:]]
         sma_val = simple_moving_average(closes, PERIOD)
@@ -373,7 +378,8 @@ def evaluate_entry_risk_for_account(
         timeframe = sig_row.timeframe
         sig_time_str = sig_row.bar_time.astimezone(timezone.utc).isoformat()
 
-    bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+    resolved_series = resolve_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+    bars = resolved_series.bars
     data_issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe)
     data_ok = not data_issues
 
@@ -381,15 +387,13 @@ def evaluate_entry_risk_for_account(
     if signal_close is not None:
         resolved_close = to_decimal(signal_close, name="signal_close")
     elif sig_row is not None:
-        candle = session.scalar(
-            select(Candle).where(
-                Candle.instrument_id == instrument_id,
-                Candle.timeframe == timeframe,
-                Candle.bar_time == sig_row.bar_time,
-            )
+        sig_utc = sig_row.bar_time.astimezone(timezone.utc)
+        matched_bar = next(
+            (b for b in bars if parse_timestamp(b.bar_time).astimezone(timezone.utc) == sig_utc),
+            None,
         )
-        if candle is not None:
-            resolved_close = candle.close
+        if matched_bar is not None:
+            resolved_close = matched_bar.close
         elif bars:
             resolved_close = bars[-1].close
         else:
@@ -572,18 +576,13 @@ def execute_paper_order(
     if remaining_qty <= 0:
         raise ValueError(f"Order {order.id} has no remaining quantity to fill")
 
-    latest_candle = session.scalar(
-        select(Candle)
-        .where(Candle.instrument_id == inst.id, Candle.timeframe == order.timeframe)
-        .order_by(Candle.bar_time.desc())
-        .limit(1)
-    )
+    latest_bar = resolve_latest_bar(session, instrument=inst, timeframe=order.timeframe)
     if fill_price is not None:
         raw_price = price(to_decimal(fill_price, name="fill_price"))
     elif order.limit_price is not None:
         raw_price = price(order.limit_price)
-    elif latest_candle is not None:
-        raw_price = price(latest_candle.close)
+    elif latest_bar is not None:
+        raw_price = price(latest_bar.close)
     else:
         raise ValueError("No fill_price, limit_price, or market candle available for execution")
 
@@ -652,6 +651,13 @@ def execute_paper_order(
         )
         if pos is None:
             raise ValueError(f"No open position to sell for {inst.symbol} ({order.strategy_code})")
+
+        apply_corporate_actions_to_position(
+            session,
+            position=pos,
+            as_of_date=exec_time.astimezone(MARKET_TZ).date(),
+            actor="execution_service",
+        )
         if remaining_qty > pos.quantity:
             raise ValueError(f"Sell quantity {remaining_qty} exceeds open position {pos.quantity}")
 
@@ -676,6 +682,11 @@ def execute_paper_order(
             closed_at=exec_time,
         )
         sig_time = order.signal_time or pos.opened_at
+        frac_note = (
+            f" Unliquidated fractional entitlement retained: {pos.fractional_entitlement} shares (no cash-in-lieu fabricated)."
+            if pos.fractional_entitlement > Decimal("0")
+            else ""
+        )
         record_journal_entry(
             session,
             account_id=account.id,
@@ -699,10 +710,10 @@ def execute_paper_order(
             exit_reason=exit_reason,
             explanation=(
                 f"Interactive paper trade on {inst.symbol}@{inst.exchange} via {order.strategy_code}. "
-                f"Exit reason: {exit_reason}. Costs: {costs.code}."
+                f"Exit reason: {exit_reason}. Costs: {costs.code}.{frac_note}"
             ),
             fee_schedule=costs.code,
-            data_source=latest_candle.source if latest_candle else "sample_file",
+            data_source=latest_bar.source if latest_bar else "sample_file",
         )
 
     summary = get_portfolio_summary(
@@ -733,6 +744,13 @@ def close_open_position(
         raise LookupError(f"Position not found: {position_id}")
     if pos.status != "open":
         raise ValueError(f"Position {pos.id} is already closed.")
+
+    apply_corporate_actions_to_position(
+        session,
+        position=pos,
+        as_of_date=datetime.now(timezone.utc).astimezone(MARKET_TZ).date(),
+        actor="paper_execution",
+    )
 
     sell_order = create_order(
         session,

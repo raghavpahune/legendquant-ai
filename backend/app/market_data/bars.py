@@ -17,3 +17,6 @@ class Bar:
     volume: int
     source: str
     quality_status: str
+    is_adjusted: bool = False
+    adjustment_mode: str = "unadjusted"
+    applied_action_ids: tuple[str, ...] = ()

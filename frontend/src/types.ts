@@ -203,6 +203,8 @@ export interface InstrumentCoverageItem {
   last_ingestion_status: string | null;
 }
 
+export type AdjustmentMode = 'unadjusted' | 'split_bonus' | 'split_bonus_dividend';
+
 export interface Candle {
   id: string;
   instrument_id: string;
@@ -215,6 +217,8 @@ export interface Candle {
   volume: number;
   source: string;
   quality_status: string;
+  is_adjusted?: boolean;
+  adjustment_mode?: AdjustmentMode | string;
 }
 
 export interface SampleIngestResponse {
@@ -324,6 +328,35 @@ export interface OrderWithExecutions {
   executions: ExecutionItem[];
 }
 
+export interface PositionCorporateActionItem {
+  id: string;
+  account_id: string;
+  position_id: string;
+  corporate_action_id: string;
+  action_type: string;
+  ex_date: string;
+  share_factor: string;
+  fractional_delta: string;
+  before_quantity: number;
+  after_quantity: number;
+  before_average_price: string;
+  after_average_price: string;
+  before_stop_price: string;
+  after_stop_price: string;
+  before_target_price: string | null;
+  after_target_price: string | null;
+  before_fractional_entitlement: string;
+  after_fractional_entitlement: string;
+  notes: string;
+  applied_at: string;
+}
+
+export interface PositionReconcileResponse {
+  account_id: string;
+  applied_count: number;
+  adjustments: PositionCorporateActionItem[];
+}
+
 export interface PositionItem {
   id: string;
   account_id: string;
@@ -336,6 +369,11 @@ export interface PositionItem {
   average_price: string;
   stop_price: string;
   target_price: string | null;
+  original_quantity?: number | null;
+  original_average_price?: string | null;
+  original_stop_price?: string | null;
+  original_target_price?: string | null;
+  fractional_entitlement?: string;
   status: string;
   opened_at: string;
   closed_at: string | null;
@@ -454,6 +492,8 @@ export interface BacktestRunResult {
   total_fees: string;
   total_slippage: string;
   data_issues: string[];
+  adjustment_mode?: AdjustmentMode | string;
+  warnings?: string[];
   trades: SimTrade[];
   orders: SimOrder[];
   risk_events: SimRiskEvent[];
@@ -523,6 +563,7 @@ export interface MultiStockScanPayload {
   setup_type?: 'any' | 'breakout' | 'pullback';
   min_score?: number;
   sort_by?: 'score' | 'rs_return' | 'relative_volume' | 'change_pct' | 'close';
+  adjustment_mode?: AdjustmentMode;
   save_history?: boolean;
 }
 
@@ -573,6 +614,8 @@ export interface MultiStockScanItem {
   max_available_score: number;
   score_reasons: ScoreComponent[];
   data_issues: string[];
+  adjustment_mode?: AdjustmentMode | string;
+  adjusted_action_count?: number;
 }
 
 export interface MultiStockScanSummary {
@@ -584,6 +627,8 @@ export interface MultiStockScanSummary {
   timeframe: string;
   benchmark_symbol: string | null;
   results: MultiStockScanItem[];
+  adjustment_mode?: AdjustmentMode | string;
+  warnings?: string[];
 }
 
 export interface EquityPoint {
@@ -659,6 +704,36 @@ export interface ResearchBacktestPayload {
   slippage_bps?: string;
   volume_participation?: string;
   max_positions?: number;
+  adjustment_mode?: AdjustmentMode;
+}
+
+export interface ResearchAppliedAction {
+  symbol: string;
+  action_id: string;
+  action_type: string;
+  ex_date: string;
+  share_factor: string;
+  price_factor: string;
+  cash_amount: string | null;
+  source: string;
+  bars_affected: number;
+  notes: string;
+}
+
+export interface PositionContinuityEvent {
+  symbol: string;
+  ex_date: string;
+  action_type: string;
+  before_quantity: number;
+  after_quantity: number;
+  fractional_entitlement: string;
+  before_average_price: string;
+  after_average_price: string;
+  before_stop_price: string;
+  after_stop_price: string;
+  before_target_price: string | null;
+  after_target_price: string | null;
+  notes: string;
 }
 
 export interface ResearchBacktestResult {
@@ -683,6 +758,9 @@ export interface ResearchBacktestResult {
   trades: ResearchTrade[];
   skipped_symbols: string[];
   warnings: string[];
+  adjustment_mode?: AdjustmentMode | string;
+  applied_corporate_actions?: ResearchAppliedAction[];
+  position_adjustments?: PositionContinuityEvent[];
 }
 
 export interface WalkForwardPayload {
@@ -699,6 +777,7 @@ export interface WalkForwardPayload {
   slippage_bps?: string;
   volume_participation?: string;
   max_positions?: number;
+  adjustment_mode?: AdjustmentMode;
 }
 
 export interface WalkForwardFold {
@@ -735,6 +814,7 @@ export interface WalkForwardResult {
   overfitting_warning: string | null;
   sample_sufficiency: string;
   warnings: string[];
+  adjustment_mode?: AdjustmentMode | string;
 }
 
 export interface StrategyComparisonPayload {
@@ -750,6 +830,7 @@ export interface StrategyComparisonPayload {
   slippage_bps?: string;
   volume_participation?: string;
   max_positions?: number;
+  adjustment_mode?: AdjustmentMode;
 }
 
 export interface StrategyComparisonItem {
@@ -778,6 +859,7 @@ export interface StrategyComparisonResult {
   benchmark_symbol: string | null;
   items: StrategyComparisonItem[];
   warnings: string[];
+  adjustment_mode?: AdjustmentMode | string;
 }
 
 export interface ResearchRunSummary {

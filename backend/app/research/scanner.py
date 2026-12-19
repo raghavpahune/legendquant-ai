@@ -1,6 +1,6 @@
 """Multi-stock NSE/BSE research scanner with transparent scoring and zero synthetic substitution."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -10,9 +10,15 @@ from sqlalchemy.orm import Session
 from app.core.money import money, price, to_decimal
 from app.market_data.bars import Bar
 from app.market_data.calendar import KNOWN_NSE_BSE_HOLIDAYS, MARKET_TZ
+from app.market_data.corporate_actions import (
+    AdjustmentMode,
+    SUPPORTED_ADJUSTMENT_MODES,
+    adjust_bars_for_corporate_actions,
+    to_corporate_action_inputs,
+)
 from app.market_data.quality import parse_timestamp, series_issues
 from app.models.tables import Instrument
-from app.services.market_data import load_candles_as_bars
+from app.services.market_data import list_corporate_actions, resolve_candles_as_bars
 from app.strategies.indicators import (
     atr_decimal,
     compute_rs_percentile,
@@ -45,6 +51,7 @@ class MultiStockScanFilters:
     setup_type: str = "any"  # any | breakout | pullback
     min_score: int = 0
     sort_by: str = "score"  # score | rs_return | relative_volume | change_pct | close
+    adjustment_mode: AdjustmentMode = "split_bonus"
 
 
 @dataclass(frozen=True)
@@ -96,6 +103,8 @@ class MultiStockScanResultItem:
     max_available_score: int
     score_reasons: list[ScoreComponent]
     data_issues: list[str]
+    adjustment_mode: str = "split_bonus"
+    adjusted_action_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -107,6 +116,8 @@ class MultiStockScanSummary:
     timeframe: str
     benchmark_symbol: str | None
     results: list[MultiStockScanResultItem]
+    adjustment_mode: str = "split_bonus"
+    warnings: list[str] = field(default_factory=list)
 
 
 def _series_issues_for_instrument(inst: Instrument, bars: list[Bar], *, timeframe: str) -> list[str]:
@@ -163,9 +174,13 @@ def scan_market_universe(
     never fabricated. Synthetic sample securities remain separated unless explicitly requested.
     """
     flt = filters or MultiStockScanFilters()
+    if flt.adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
+        raise ValueError(f"Unsupported adjustment_mode: {flt.adjustment_mode!r}")
+
     exch_filter = {e.strip().upper() for e in flt.exchanges if e.strip()}
     sector_filter = {s.strip().lower() for s in flt.sectors if s.strip()}
 
+    scan_warnings: list[str] = []
     bench_bars: list[Bar] = []
     bench_symbol: str | None = None
     bench_rs_ret: Decimal | None = None
@@ -174,8 +189,25 @@ def scan_market_universe(
         if bench is None:
             raise LookupError(f"Benchmark instrument not found: {benchmark_instrument_id}")
         bench_symbol = f"{bench.symbol}@{bench.exchange}"
-        bench_bars = load_candles_as_bars(session, instrument=bench, timeframe=flt.timeframe)
-        if bench_bars:
+        resolved_bench = resolve_candles_as_bars(session, instrument=bench, timeframe=flt.timeframe)
+        for w in resolved_bench.warnings:
+            msg = f"{bench_symbol}: {w}"
+            if msg not in scan_warnings:
+                scan_warnings.append(msg)
+        if resolved_bench.bars:
+            bench_cas = to_corporate_action_inputs(
+                list_corporate_actions(session, instrument_id=bench.id)
+            )
+            bench_adj = adjust_bars_for_corporate_actions(
+                resolved_bench.bars,
+                bench_cas,
+                mode=flt.adjustment_mode,
+            )
+            bench_bars = bench_adj.adjusted_bars
+            for w in bench_adj.warnings:
+                msg = f"{bench_symbol}: {w}"
+                if msg not in scan_warnings:
+                    scan_warnings.append(msg)
             bench_rs_ret = weighted_relative_strength_return([b.close for b in bench_bars])
 
     instruments = list(
@@ -184,7 +216,7 @@ def scan_market_universe(
         ).all()
     )
 
-    candidate_bars: list[tuple[Instrument, list[Bar]]] = []
+    candidate_bars: list[tuple[Instrument, list[Bar], list[str], int]] = []
     excluded_empty = 0
     for inst in instruments:
         if exch_filter and inst.exchange.upper() not in exch_filter:
@@ -201,15 +233,29 @@ def scan_market_universe(
         elif not flt.include_sample and inst.is_sample == 1:
             continue
 
-        bars = load_candles_as_bars(session, instrument=inst, timeframe=flt.timeframe)
-        if not bars:
+        resolved = resolve_candles_as_bars(session, instrument=inst, timeframe=flt.timeframe)
+        if not resolved.bars:
             excluded_empty += 1
             continue
-        candidate_bars.append((inst, bars))
+        raw_issues = _series_issues_for_instrument(inst, resolved.bars, timeframe=flt.timeframe)
+        inst_cas = to_corporate_action_inputs(list_corporate_actions(session, instrument_id=inst.id))
+        adj_res = adjust_bars_for_corporate_actions(
+            resolved.bars,
+            inst_cas,
+            mode=flt.adjustment_mode,
+        )
+        all_issues = raw_issues + resolved.warnings + adj_res.warnings
+        for w in resolved.warnings + adj_res.warnings:
+            msg = f"{inst.symbol}@{inst.exchange}: {w}"
+            if msg not in scan_warnings:
+                scan_warnings.append(msg)
+        candidate_bars.append(
+            (inst, adj_res.adjusted_bars, all_issues, len(adj_res.applied_actions))
+        )
 
     # First pass computes peer 252-bar RS returns ONLY for eligible >=252-bar instruments
     peer_rs_by_id: dict[str, Decimal] = {}
-    for inst, bars in candidate_bars:
+    for inst, bars, _issues, _ca_count in candidate_bars:
         if len(bars) >= 252:
             rs_val = weighted_relative_strength_return([b.close for b in bars])
             if rs_val is not None:
@@ -219,7 +265,7 @@ def scan_market_universe(
     scored_items: list[MultiStockScanResultItem] = []
     excluded_mcap = 0
 
-    for inst, bars in candidate_bars:
+    for inst, bars, issues, adj_action_count in candidate_bars:
         closes = [b.close for b in bars]
         latest = bars[-1]
         latest_close = latest.close
@@ -243,7 +289,6 @@ def scan_market_universe(
             if flt.max_market_cap is not None and inst_mcap > flt.max_market_cap:
                 continue
 
-        issues = _series_issues_for_instrument(inst, bars, timeframe=flt.timeframe)
         sma_20 = simple_moving_average(closes, 20)
         sma_50 = simple_moving_average(closes, 50)
         sma_150 = simple_moving_average(closes, 150)
@@ -516,6 +561,8 @@ def scan_market_universe(
                 max_available_score=max_avail,
                 score_reasons=reasons,
                 data_issues=issues,
+                adjustment_mode=flt.adjustment_mode,
+                adjusted_action_count=adj_action_count,
             )
         )
 
@@ -547,4 +594,6 @@ def scan_market_universe(
         timeframe=flt.timeframe,
         benchmark_symbol=bench_symbol,
         results=ranked,
+        adjustment_mode=flt.adjustment_mode,
+        warnings=scan_warnings,
     )

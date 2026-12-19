@@ -6,11 +6,22 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_FLOOR
 import math
+from typing import Any
 
 from app.core.money import fee_cash, money, price, to_decimal
 from app.execution.costs import CostSchedule
 from app.market_data.bars import Bar
 from app.market_data.calendar import MARKET_TZ
+from app.market_data.corporate_actions import (
+    AdjustmentMode,
+    CorporateActionInput,
+    SUPPORTED_ADJUSTMENT_MODES,
+    adjust_bars_for_corporate_actions,
+    compute_action_factors,
+    compute_position_continuity,
+    deduplicate_corporate_actions,
+    to_corporate_action_inputs,
+)
 from app.market_data.quality import parse_timestamp
 from app.research.strategies import get_research_strategy
 from app.risk.engine import RiskLimits, approve_long_entry, make_signal_id
@@ -92,6 +103,37 @@ class PerformanceMetrics:
 
 
 @dataclass(frozen=True)
+class ResearchAppliedAction:
+    symbol: str
+    action_id: str
+    action_type: str
+    ex_date: str
+    share_factor: Decimal
+    price_factor: Decimal
+    cash_amount: Decimal | None
+    source: str
+    bars_affected: int
+    notes: str
+
+
+@dataclass(frozen=True)
+class PositionContinuityEvent:
+    symbol: str
+    ex_date: str
+    action_type: str
+    before_quantity: int
+    after_quantity: int
+    fractional_entitlement: Decimal
+    before_average_price: Decimal
+    after_average_price: Decimal
+    before_stop_price: Decimal
+    after_stop_price: Decimal
+    before_target_price: Decimal | None
+    after_target_price: Decimal | None
+    notes: str
+
+
+@dataclass(frozen=True)
 class ResearchBacktestResult:
     strategy_code: str
     strategy_name: str
@@ -113,6 +155,9 @@ class ResearchBacktestResult:
     trades: list[ResearchTrade]
     skipped_symbols: list[str]
     warnings: list[str]
+    adjustment_mode: str = "split_bonus"
+    applied_corporate_actions: list[ResearchAppliedAction] = field(default_factory=list)
+    position_adjustments: list[PositionContinuityEvent] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -150,6 +195,7 @@ class WalkForwardResult:
     overfitting_warning: str | None
     sample_sufficiency: str
     warnings: list[str]
+    adjustment_mode: str = "split_bonus"
 
 
 @dataclass(frozen=True)
@@ -179,6 +225,7 @@ class StrategyComparisonResult:
     benchmark_symbol: str | None
     items: list[StrategyComparisonItem]
     warnings: list[str]
+    adjustment_mode: str = "split_bonus"
 
 
 @dataclass
@@ -198,17 +245,22 @@ class _SimPos:
     regime_at_entry: str
     exit_scheduled: bool = False
     exit_reason: str | None = None
+    fractional_entitlement: Decimal = Decimal("0.000000")
+    applied_action_keys: set[tuple[str, date]] = field(default_factory=set)
 
 
 @dataclass
 class _PendingEntry:
     symbol: str
     signal_time: str
+    signal_date: date
     limit_price: Decimal
     quantity: int
     stop_price: Decimal
     target_price: Decimal | None
     regime: str
+    fractional_entitlement: Decimal = Decimal("0.000000")
+    applied_action_keys: set[tuple[str, date]] = field(default_factory=set)
 
 
 def _slip_px(raw: Decimal, bps: Decimal, side: str) -> Decimal:
@@ -416,10 +468,16 @@ def run_research_backtest(
     max_positions: int = 5,
     target_fraction: Decimal | None = None,
     provenance_by_symbol: dict[str, str] | None = None,
+    corporate_actions_by_symbol: dict[str, Sequence[Any]] | None = None,
+    benchmark_corporate_actions: Sequence[Any] | None = None,
+    adjustment_mode: AdjustmentMode = "split_bonus",
+    source_warnings: Sequence[str] = (),
 ) -> ResearchBacktestResult:
     """Execute a strict causal single/multi-stock historical research simulation."""
     if not bars_by_symbol:
         raise ValueError("bars_by_symbol must contain at least one instrument.")
+    if adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
+        raise ValueError(f"Unsupported adjustment_mode: {adjustment_mode!r}")
 
     strategy = get_research_strategy(strategy_code, param_overrides=param_overrides)
     meta = strategy.metadata
@@ -462,10 +520,10 @@ def run_research_backtest(
         note="Configured quantitative simulation cost schedule.",
     )
 
-    clean_series: dict[str, list[Bar]] = {}
-    dates_by_symbol: dict[str, list[date]] = {}
+    raw_series: dict[str, list[Bar]] = {}
+    raw_dates_by_symbol: dict[str, list[date]] = {}
     skipped: list[str] = []
-    warnings: list[str] = []
+    warnings: list[str] = list(dict.fromkeys(source_warnings))
 
     for sym, raw_bars in sorted(bars_by_symbol.items()):
         bars_list = list(raw_bars)
@@ -473,22 +531,13 @@ def run_research_backtest(
         if issues:
             skipped.append(f"{sym}: {issues[0]}")
             continue
-        clean_series[sym] = bars_list
-        dates_by_symbol[sym] = [_bar_local_date(b) for b in bars_list]
+        raw_series[sym] = bars_list
+        raw_dates_by_symbol[sym] = [_bar_local_date(b) for b in bars_list]
 
-    if not clean_series:
+    if not raw_series:
         raise ValueError(f"All symbols failed data validation: {'; '.join(skipped)}")
 
-    bench_list: list[Bar] = []
-    bench_dates: list[date] = []
-    if benchmark_bars:
-        bench_list = list(benchmark_bars)
-        b_issues = _validate_bar_sequence(bench_list, label="benchmark")
-        if b_issues:
-            raise ValueError(f"Invalid benchmark series: {'; '.join(b_issues)}")
-        bench_dates = [_bar_local_date(b) for b in bench_list]
-
-    all_dates = sorted({d for ds in dates_by_symbol.values() for d in ds})
+    all_dates = sorted({d for ds in raw_dates_by_symbol.values() for d in ds})
     active_dates = [
         d
         for d in all_dates
@@ -496,6 +545,75 @@ def run_research_backtest(
     ]
     if not active_dates:
         raise ValueError("No trading sessions fall within the selected [start_date, end_date] range.")
+
+    causal_cutoff = end_date if end_date is not None else active_dates[-1]
+
+    clean_series: dict[str, list[Bar]] = {}
+    dates_by_symbol: dict[str, list[date]] = {}
+    applied_corporate_actions: list[ResearchAppliedAction] = []
+    position_actions_by_symbol: dict[str, list[CorporateActionInput]] = {}
+
+    for sym, bars_list in raw_series.items():
+        raw_cas = to_corporate_action_inputs((corporate_actions_by_symbol or {}).get(sym, ()))
+        adj_res = adjust_bars_for_corporate_actions(
+            bars_list,
+            raw_cas,
+            mode=adjustment_mode,
+            as_of_date=causal_cutoff,
+        )
+        clean_series[sym] = adj_res.adjusted_bars
+        dates_by_symbol[sym] = raw_dates_by_symbol[sym]
+        for rec in adj_res.applied_actions:
+            applied_corporate_actions.append(
+                ResearchAppliedAction(
+                    symbol=sym,
+                    action_id=rec.action_id,
+                    action_type=rec.action_type,
+                    ex_date=rec.ex_date.isoformat(),
+                    share_factor=rec.share_factor,
+                    price_factor=rec.price_factor,
+                    cash_amount=rec.cash_amount,
+                    source=rec.source,
+                    bars_affected=rec.bars_affected,
+                    notes=rec.notes,
+                )
+            )
+        for w in adj_res.warnings:
+            msg = f"{sym}: {w}"
+            if msg not in warnings:
+                warnings.append(msg)
+
+        if raw_cas:
+            deduped_cas, _ = deduplicate_corporate_actions(
+                [a for a in raw_cas if a.action_type in {"split", "bonus"} and a.ex_date <= causal_cutoff]
+            )
+            if deduped_cas:
+                position_actions_by_symbol[sym] = deduped_cas
+                if adjustment_mode == "unadjusted":
+                    msg = f"{sym}: unadjusted price mode active while open-position continuity adjusts shares/stops across ex-dates."
+                    if msg not in warnings:
+                        warnings.append(msg)
+
+    bench_list: list[Bar] = []
+    bench_dates: list[date] = []
+    if benchmark_bars:
+        raw_bench_list = list(benchmark_bars)
+        b_issues = _validate_bar_sequence(raw_bench_list, label="benchmark")
+        if b_issues:
+            raise ValueError(f"Invalid benchmark series: {'; '.join(b_issues)}")
+        bench_cas = to_corporate_action_inputs(benchmark_corporate_actions or ())
+        bench_adj = adjust_bars_for_corporate_actions(
+            raw_bench_list,
+            bench_cas,
+            mode=adjustment_mode,
+            as_of_date=causal_cutoff,
+        )
+        bench_list = bench_adj.adjusted_bars
+        bench_dates = [_bar_local_date(b) for b in bench_list]
+        for w in bench_adj.warnings:
+            msg = f"benchmark: {w}"
+            if msg not in warnings:
+                warnings.append(msg)
 
     sym_date_to_idx: dict[str, dict[date, int]] = {
         sym: {d: i for i, d in enumerate(ds)} for sym, ds in dates_by_symbol.items()
@@ -508,6 +626,7 @@ def run_research_backtest(
     positions: dict[str, _SimPos] = {}
     pending_entries: dict[str, _PendingEntry] = {}
     trades: list[ResearchTrade] = []
+    position_adjustments: list[PositionContinuityEvent] = []
     equity_curve: list[EquityPoint] = []
     seen_signals: set[str] = set()
     daily_loss_day: date | None = None
@@ -551,6 +670,65 @@ def run_research_backtest(
         cur_regime = _causal_regime(regime_closes)
 
         exited_today: set[str] = set()
+
+        # Step 0: Open-position & pending-entry continuity across corporate action ex-dates
+        # (in adjusted price modes, historical pre-ex prices already sit on post-ex scale).
+        if adjustment_mode == "unadjusted" and position_actions_by_symbol:
+            for sym, pos in positions.items():
+                for act in position_actions_by_symbol.get(sym, ()):
+                    sig_key = (act.action_type, act.ex_date)
+                    if pos.entry_date < act.ex_date <= cur_date and sig_key not in pos.applied_action_keys:
+                        calc = compute_position_continuity(
+                            quantity=pos.quantity,
+                            average_price=pos.entry_price,
+                            stop_price=pos.stop_price,
+                            target_price=pos.target_price,
+                            current_fractional_entitlement=pos.fractional_entitlement,
+                            action=act,
+                        )
+                        p_fac, _, _ = compute_action_factors(act, mode="split_bonus")
+                        pos.quantity = calc.after_quantity
+                        pos.entry_price = calc.after_average_price
+                        pos.stop_price = calc.after_stop_price
+                        pos.target_price = calc.after_target_price
+                        pos.fractional_entitlement = calc.after_fractional_entitlement
+                        pos.day_mark_price = price(pos.day_mark_price * p_fac)
+                        pos.applied_action_keys.add(sig_key)
+                        position_adjustments.append(
+                            PositionContinuityEvent(
+                                symbol=sym,
+                                ex_date=calc.ex_date.isoformat(),
+                                action_type=calc.action_type,
+                                before_quantity=calc.before_quantity,
+                                after_quantity=calc.after_quantity,
+                                fractional_entitlement=calc.after_fractional_entitlement,
+                                before_average_price=calc.before_average_price,
+                                after_average_price=calc.after_average_price,
+                                before_stop_price=calc.before_stop_price,
+                                after_stop_price=calc.after_stop_price,
+                                before_target_price=calc.before_target_price,
+                                after_target_price=calc.after_target_price,
+                                notes=calc.notes,
+                            )
+                        )
+            for sym, pend in pending_entries.items():
+                for act in position_actions_by_symbol.get(sym, ()):
+                    sig_key = (act.action_type, act.ex_date)
+                    if pend.signal_date < act.ex_date <= cur_date and sig_key not in pend.applied_action_keys:
+                        calc = compute_position_continuity(
+                            quantity=pend.quantity,
+                            average_price=pend.limit_price,
+                            stop_price=pend.stop_price,
+                            target_price=pend.target_price,
+                            current_fractional_entitlement=pend.fractional_entitlement,
+                            action=act,
+                        )
+                        pend.quantity = calc.after_quantity
+                        pend.limit_price = calc.after_average_price
+                        pend.stop_price = calc.after_stop_price
+                        pend.target_price = calc.after_target_price
+                        pend.fractional_entitlement = calc.after_fractional_entitlement
+                        pend.applied_action_keys.add(sig_key)
 
         def _execute_sell_shares(
             sym: str, pos: _SimPos, bar: Bar, sell_qty: int, raw_px: Decimal, reason: str
@@ -809,6 +987,7 @@ def run_research_backtest(
                     pending_entries[sym] = _PendingEntry(
                         symbol=sym,
                         signal_time=bar.bar_time,
+                        signal_date=cur_date,
                         limit_price=approval.reference_price,
                         quantity=approval.quantity,
                         stop_price=sizing.stop_loss_price,
@@ -914,6 +1093,9 @@ def run_research_backtest(
         trades=trades,
         skipped_symbols=skipped,
         warnings=warnings,
+        adjustment_mode=adjustment_mode,
+        applied_corporate_actions=applied_corporate_actions,
+        position_adjustments=position_adjustments,
     )
 
 
@@ -933,6 +1115,10 @@ def run_walk_forward_validation(
     volume_participation: Decimal = Decimal("1.0"),
     max_positions: int = 5,
     limits: RiskLimits | None = None,
+    corporate_actions_by_symbol: dict[str, Sequence[Any]] | None = None,
+    benchmark_corporate_actions: Sequence[Any] | None = None,
+    adjustment_mode: AdjustmentMode = "split_bonus",
+    source_warnings: Sequence[str] = (),
 ) -> WalkForwardResult:
     """Chronological walk-forward train/test splits with strict embargo and anti-leakage guarantees."""
     if n_splits < 2:
@@ -980,7 +1166,7 @@ def run_walk_forward_validation(
 
     folds: list[WalkForwardFold] = []
     oos_equity_compound = Decimal("1.0")
-    warnings: list[str] = []
+    warnings: list[str] = list(dict.fromkeys(source_warnings))
 
     for split_idx in range(n_splits):
         seg_start = split_idx * fold_span
@@ -1028,6 +1214,9 @@ def run_walk_forward_validation(
                     slippage_bps=slippage_bps,
                     volume_participation=volume_participation,
                     max_positions=max_positions,
+                    corporate_actions_by_symbol=corporate_actions_by_symbol,
+                    benchmark_corporate_actions=benchmark_corporate_actions,
+                    adjustment_mode=adjustment_mode,
                 )
             except Exception:  # noqa: BLE001
                 continue
@@ -1064,6 +1253,9 @@ def run_walk_forward_validation(
             slippage_bps=slippage_bps,
             volume_participation=volume_participation,
             max_positions=max_positions,
+            corporate_actions_by_symbol=corporate_actions_by_symbol,
+            benchmark_corporate_actions=benchmark_corporate_actions,
+            adjustment_mode=adjustment_mode,
         )
 
         oos_equity_compound *= Decimal("1") + (oos_res.metrics.total_return_pct / Decimal("100"))
@@ -1132,6 +1324,7 @@ def run_walk_forward_validation(
         overfitting_warning=overfit_warn,
         sample_sufficiency=sufficiency,
         warnings=warnings,
+        adjustment_mode=adjustment_mode,
     )
 
 
@@ -1151,13 +1344,17 @@ def compare_strategies(
     max_positions: int = 5,
     limits: RiskLimits | None = None,
     provenance_by_symbol: dict[str, str] | None = None,
+    corporate_actions_by_symbol: dict[str, Sequence[Any]] | None = None,
+    benchmark_corporate_actions: Sequence[Any] | None = None,
+    adjustment_mode: AdjustmentMode = "split_bonus",
+    source_warnings: Sequence[str] = (),
 ) -> StrategyComparisonResult:
     """Evaluate multiple strategies side-by-side over identical universe, window, and cost settings."""
     if not strategy_codes:
         raise ValueError("Select at least one strategy code to compare.")
 
     items: list[StrategyComparisonItem] = []
-    warnings: list[str] = []
+    warnings: list[str] = list(dict.fromkeys(source_warnings))
     resolved_start = start_date.isoformat() if start_date else ""
     resolved_end = end_date.isoformat() if end_date else ""
     timeframe = next(iter(bars_by_symbol.values()))[0].timeframe if bars_by_symbol else "1d"
@@ -1177,6 +1374,9 @@ def compare_strategies(
             max_positions=max_positions,
             limits=limits,
             provenance_by_symbol=provenance_by_symbol,
+            corporate_actions_by_symbol=corporate_actions_by_symbol,
+            benchmark_corporate_actions=benchmark_corporate_actions,
+            adjustment_mode=adjustment_mode,
         )
         resolved_start = res.start_date
         resolved_end = res.end_date
@@ -1215,4 +1415,5 @@ def compare_strategies(
         benchmark_symbol=benchmark_symbol,
         items=items,
         warnings=warnings,
+        adjustment_mode=adjustment_mode,
     )

@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db_session, require_api_auth
 from app.api.schemas import PortfolioSummaryResponse
 from app.execution.live_disabled import live_order_routing_enabled
-from app.models.tables import Candle, Position
-from app.services import get_portfolio_summary
+from app.models.tables import Instrument, Position
+from app.services import get_portfolio_summary, resolve_latest_bar
 
 router = APIRouter(
     prefix="/api/v1/portfolio",
@@ -34,12 +34,10 @@ def read_portfolio(
     )
     mark_prices: dict[str, Decimal] = {}
     for pos in open_positions:
-        latest = session.scalar(
-            select(Candle)
-            .where(Candle.instrument_id == pos.instrument_id)
-            .order_by(Candle.bar_time.desc())
-            .limit(1)
-        )
+        inst = session.get(Instrument, pos.instrument_id)
+        if inst is None:
+            continue
+        latest = resolve_latest_bar(session, instrument=inst)
         if latest is not None:
             mark_prices[pos.instrument_id] = latest.close
 

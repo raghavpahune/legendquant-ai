@@ -10,7 +10,9 @@ from app.api.schemas import (
     MultiStockScanResultItemResponse,
     MultiStockScanSummaryResponse,
     PerformanceMetricsResponse,
+    PositionContinuityEventResponse,
     RegimeStatsResponse,
+    ResearchAppliedActionResponse,
     ResearchBacktestRequest,
     ResearchBacktestResponse,
     ResearchRunDetailResponse,
@@ -121,6 +123,7 @@ def run_multi_stock_scanner(
         setup_type=req.setup_type,
         min_score=req.min_score,
         sort_by=req.sort_by,
+        adjustment_mode=req.adjustment_mode,
     )
     summary, run_id = execute_and_persist_scan(
         session,
@@ -145,6 +148,8 @@ def run_multi_stock_scanner(
             )
             for item in summary.results
         ],
+        adjustment_mode=summary.adjustment_mode,
+        warnings=summary.warnings,
     )
 
 
@@ -168,6 +173,7 @@ def run_quantitative_backtest(
         volume_participation=payload.volume_participation,
         max_positions=payload.max_positions,
         fundamentals_by_symbol=_convert_fundamentals(payload.fundamentals_by_symbol),
+        adjustment_mode=payload.adjustment_mode,
     )
     return ResearchBacktestResponse(
         run_id=run_id,
@@ -191,6 +197,13 @@ def run_quantitative_backtest(
         trades=[ResearchTradeResponse(**t.__dict__) for t in res.trades],
         skipped_symbols=res.skipped_symbols,
         warnings=res.warnings,
+        adjustment_mode=res.adjustment_mode,
+        applied_corporate_actions=[
+            ResearchAppliedActionResponse(**a.__dict__) for a in res.applied_corporate_actions
+        ],
+        position_adjustments=[
+            PositionContinuityEventResponse(**p.__dict__) for p in res.position_adjustments
+        ],
     )
 
 
@@ -215,6 +228,7 @@ def run_walk_forward(
         volume_participation=payload.volume_participation,
         max_positions=payload.max_positions,
         fundamentals_by_symbol=_convert_fundamentals(payload.fundamentals_by_symbol),
+        adjustment_mode=payload.adjustment_mode,
     )
     return WalkForwardResponse(
         run_id=run_id,
@@ -232,6 +246,7 @@ def run_walk_forward(
         overfitting_warning=wf.overfitting_warning,
         sample_sufficiency=wf.sample_sufficiency,
         warnings=wf.warnings,
+        adjustment_mode=wf.adjustment_mode,
     )
 
 
@@ -255,6 +270,7 @@ def run_strategy_comparison(
         volume_participation=payload.volume_participation,
         max_positions=payload.max_positions,
         fundamentals_by_symbol=_convert_fundamentals(payload.fundamentals_by_symbol),
+        adjustment_mode=payload.adjustment_mode,
     )
     return StrategyComparisonResponse(
         run_id=run_id,
@@ -265,6 +281,7 @@ def run_strategy_comparison(
         benchmark_symbol=comp.benchmark_symbol,
         items=[StrategyComparisonItemResponse(**item.__dict__) for item in comp.items],
         warnings=comp.warnings,
+        adjustment_mode=comp.adjustment_mode,
     )
 
 

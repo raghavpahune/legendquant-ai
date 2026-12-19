@@ -1,6 +1,7 @@
 import type {
   Account,
   AccountWithLimits,
+  AdjustmentMode,
   AuditLogItem,
   BacktestRunResult,
   Candle,
@@ -22,7 +23,9 @@ import type {
   OrderWithExecutions,
   PaperRunSummary,
   PortfolioSummary,
+  PositionCorporateActionItem,
   PositionItem,
+  PositionReconcileResponse,
   ProviderStatusItem,
   ResearchBacktestPayload,
   ResearchBacktestResult,
@@ -213,8 +216,17 @@ export class LegendQuantClient {
     });
   }
 
-  listCandles(instrumentId: string, timeframe = '1d'): Promise<Candle[]> {
+  listCandles(
+    instrumentId: string,
+    timeframe = '1d',
+    resolved = false,
+    adjustmentMode: AdjustmentMode = 'unadjusted',
+  ): Promise<Candle[]> {
     const params = new URLSearchParams({ instrument_id: instrumentId, timeframe });
+    if (resolved) {
+      params.set('resolved', 'true');
+      params.set('adjustment_mode', adjustmentMode);
+    }
     return this.request<Candle[]>(`/api/v1/market-data/candles?${params.toString()}`);
   }
 
@@ -360,6 +372,25 @@ export class LegendQuantClient {
     });
   }
 
+  getPositionCorporateActions(positionId: string): Promise<PositionCorporateActionItem[]> {
+    return this.request<PositionCorporateActionItem[]>(
+      `/api/v1/positions/${positionId}/corporate-actions`,
+    );
+  }
+
+  reconcilePositionCorporateActions(
+    accountId: string,
+    asOfDate?: string,
+  ): Promise<PositionReconcileResponse> {
+    return this.request<PositionReconcileResponse>('/api/v1/positions/reconcile-corporate-actions', {
+      method: 'POST',
+      body: JSON.stringify({
+        account_id: accountId,
+        ...(asOfDate ? { as_of_date: asOfDate } : {}),
+      }),
+    });
+  }
+
   getPortfolio(accountId: string): Promise<PortfolioSummary> {
     return this.request<PortfolioSummary>(`/api/v1/portfolio/${accountId}`);
   }
@@ -382,6 +413,7 @@ export class LegendQuantClient {
     stop_fraction?: string;
     volume_participation?: string;
     target_fraction?: string;
+    adjustment_mode?: AdjustmentMode;
   }): Promise<BacktestRunResult> {
     return this.request<BacktestRunResult>('/api/v1/backtests/run', {
       method: 'POST',

@@ -1,7 +1,7 @@
 """Persistence-connected quantitative research scanner, backtest, walk-forward, and history services."""
 
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
 import json
@@ -11,6 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.core.money import money, price
 from app.market_data.bars import Bar
+from app.market_data.corporate_actions import (
+    AdjustmentMode,
+    CorporateActionInput,
+    SUPPORTED_ADJUSTMENT_MODES,
+    to_corporate_action_inputs,
+)
 from app.models.tables import Instrument, ResearchRun
 from app.research.engine import (
     ResearchBacktestResult,
@@ -27,8 +33,19 @@ from app.research.scanner import (
 )
 from app.research.strategies import get_research_strategy
 from app.risk.engine import RiskLimits
-from app.services.market_data import load_candles_as_bars
+from app.services.market_data import list_corporate_actions, resolve_candles_as_bars
 from app.strategies.framework import FundamentalSnapshot
+
+
+@dataclass(frozen=True)
+class _ResolvedResearchUniverse:
+    bars_by_symbol: dict[str, list[Bar]]
+    provenance_by_symbol: dict[str, str]
+    bench_bars: list[Bar] | None
+    bench_symbol: str | None
+    ca_by_symbol: dict[str, list[CorporateActionInput]]
+    bench_cas: list[CorporateActionInput]
+    source_warnings: list[str]
 
 
 def _resolve_universe_bars(
@@ -38,7 +55,7 @@ def _resolve_universe_bars(
     timeframe: str,
     include_sample: bool,
     benchmark_instrument_id: str | None,
-) -> tuple[dict[str, list[Bar]], dict[str, str], list[Bar] | None, str | None]:
+) -> _ResolvedResearchUniverse:
     if instrument_ids:
         target_insts: list[Instrument] = []
         for inst_id in instrument_ids:
@@ -59,31 +76,58 @@ def _resolve_universe_bars(
 
     bars_by_symbol: dict[str, list[Bar]] = {}
     provenance_by_symbol: dict[str, str] = {}
+    ca_by_symbol: dict[str, list[CorporateActionInput]] = {}
+    source_warnings: list[str] = []
+
     for inst in target_insts:
         if benchmark_instrument_id and inst.id == benchmark_instrument_id and len(target_insts) > 1:
             continue
-        bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
-        if not bars:
+        resolved = resolve_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+        if not resolved.bars:
             continue
         key = f"{inst.symbol}@{inst.exchange}"
-        bars_by_symbol[key] = bars
+        bars_by_symbol[key] = resolved.bars
         provenance_by_symbol[key] = inst.provenance
+        ca_by_symbol[key] = to_corporate_action_inputs(
+            list_corporate_actions(session, instrument_id=inst.id)
+        )
+        for w in resolved.warnings:
+            msg = f"{key}: {w}"
+            if msg not in source_warnings:
+                source_warnings.append(msg)
 
     if not bars_by_symbol:
         raise ValueError(f"No '{timeframe}' candles stored for the selected instruments.")
 
     bench_bars: list[Bar] | None = None
     bench_symbol: str | None = None
+    bench_cas: list[CorporateActionInput] = []
     if benchmark_instrument_id is not None:
         bench = session.get(Instrument, benchmark_instrument_id)
         if bench is None:
             raise LookupError(f"Benchmark instrument not found: {benchmark_instrument_id}")
-        bench_bars = load_candles_as_bars(session, instrument=bench, timeframe=timeframe)
-        if not bench_bars:
+        resolved_bench = resolve_candles_as_bars(session, instrument=bench, timeframe=timeframe)
+        if not resolved_bench.bars:
             raise ValueError(f"Benchmark instrument {bench.symbol}@{bench.exchange} has no '{timeframe}' candles.")
         bench_symbol = f"{bench.symbol}@{bench.exchange}"
+        bench_bars = resolved_bench.bars
+        bench_cas = to_corporate_action_inputs(
+            list_corporate_actions(session, instrument_id=bench.id)
+        )
+        for w in resolved_bench.warnings:
+            msg = f"{bench_symbol}: {w}"
+            if msg not in source_warnings:
+                source_warnings.append(msg)
 
-    return bars_by_symbol, provenance_by_symbol, bench_bars, bench_symbol
+    return _ResolvedResearchUniverse(
+        bars_by_symbol=bars_by_symbol,
+        provenance_by_symbol=provenance_by_symbol,
+        bench_bars=bench_bars,
+        bench_symbol=bench_symbol,
+        ca_by_symbol=ca_by_symbol,
+        bench_cas=bench_cas,
+        source_warnings=source_warnings,
+    )
 
 
 def execute_and_persist_scan(
@@ -117,6 +161,8 @@ def execute_and_persist_scan(
                     "scanned_instruments": summary.scanned_instruments,
                     "matched_instruments": summary.matched_instruments,
                     "excluded_missing_market_cap": summary.excluded_missing_market_cap,
+                    "adjustment_mode": summary.adjustment_mode,
+                    "warnings": summary.warnings[:20],
                     "top_ranked": [
                         {"symbol": f"{r.symbol}@{r.exchange}", "score": r.score, "trend_state": r.trend_state}
                         for r in summary.results[:10]
@@ -149,8 +195,11 @@ def execute_and_persist_backtest(
     limits: RiskLimits | None = None,
     fundamentals_by_symbol: dict[str, FundamentalSnapshot] | None = None,
     param_overrides: dict[str, object] | None = None,
+    adjustment_mode: AdjustmentMode = "split_bonus",
 ) -> tuple[ResearchBacktestResult, str]:
-    bars_by_symbol, prov_map, bench_bars, bench_symbol = _resolve_universe_bars(
+    if adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
+        raise ValueError(f"Unsupported adjustment_mode: {adjustment_mode!r}")
+    u = _resolve_universe_bars(
         session,
         instrument_ids=instrument_ids,
         timeframe=timeframe,
@@ -159,8 +208,8 @@ def execute_and_persist_backtest(
     )
     result = run_research_backtest(
         strategy_code=strategy_code,
-        bars_by_symbol=bars_by_symbol,
-        benchmark_bars=bench_bars,
+        bars_by_symbol=u.bars_by_symbol,
+        benchmark_bars=u.bench_bars,
         fundamentals_by_symbol=fundamentals_by_symbol,
         param_overrides=param_overrides,
         start_date=start_date,
@@ -171,23 +220,29 @@ def execute_and_persist_backtest(
         slippage_bps=slippage_bps,
         volume_participation=volume_participation,
         max_positions=max_positions,
-        provenance_by_symbol=prov_map,
+        provenance_by_symbol=u.provenance_by_symbol,
+        corporate_actions_by_symbol=u.ca_by_symbol,
+        benchmark_corporate_actions=u.bench_cas,
+        adjustment_mode=adjustment_mode,
+        source_warnings=u.source_warnings,
     )
     m = result.metrics
+    params_payload = dict(param_overrides or {})
+    params_payload["adjustment_mode"] = adjustment_mode
     row = ResearchRun(
         run_type="backtest",
         strategy_code=result.strategy_code,
         strategy_category=result.strategy_category,
-        universe_mode="synthetic_included" if any("synthetic" in v for v in prov_map.values()) else "real_only",
+        universe_mode="synthetic_included" if any("synthetic" in v for v in u.provenance_by_symbol.values()) else "real_only",
         symbols_json=json.dumps(result.symbols),
-        benchmark_symbol=bench_symbol,
+        benchmark_symbol=u.bench_symbol,
         timeframe=timeframe,
         start_date=result.start_date,
         end_date=result.end_date,
         initial_cash=money(result.initial_cash),
         fee_bps=price(result.fee_bps),
         slippage_bps=price(result.slippage_bps),
-        parameters_json=json.dumps(param_overrides or {}, default=str),
+        parameters_json=json.dumps(params_payload, default=str),
         status="completed",
         sample_sufficiency=m.sample_sufficiency,
         total_return_pct=m.total_return_pct,
@@ -223,8 +278,11 @@ def execute_and_persist_walk_forward(
     max_positions: int = 5,
     param_candidates: Sequence[dict[str, object]] | None = None,
     fundamentals_by_symbol: dict[str, FundamentalSnapshot] | None = None,
+    adjustment_mode: AdjustmentMode = "split_bonus",
 ) -> tuple[WalkForwardResult, str]:
-    bars_by_symbol, prov_map, bench_bars, bench_symbol = _resolve_universe_bars(
+    if adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
+        raise ValueError(f"Unsupported adjustment_mode: {adjustment_mode!r}")
+    u = _resolve_universe_bars(
         session,
         instrument_ids=instrument_ids,
         timeframe=timeframe,
@@ -233,8 +291,8 @@ def execute_and_persist_walk_forward(
     )
     wf = run_walk_forward_validation(
         strategy_code=strategy_code,
-        bars_by_symbol=bars_by_symbol,
-        benchmark_bars=bench_bars,
+        bars_by_symbol=u.bars_by_symbol,
+        benchmark_bars=u.bench_bars,
         fundamentals_by_symbol=fundamentals_by_symbol,
         param_candidates=param_candidates,
         n_splits=n_splits,
@@ -245,15 +303,19 @@ def execute_and_persist_walk_forward(
         slippage_bps=slippage_bps,
         volume_participation=volume_participation,
         max_positions=max_positions,
+        corporate_actions_by_symbol=u.ca_by_symbol,
+        benchmark_corporate_actions=u.bench_cas,
+        adjustment_mode=adjustment_mode,
+        source_warnings=u.source_warnings,
     )
     meta = get_research_strategy(strategy_code).metadata
     row = ResearchRun(
         run_type="walk_forward",
         strategy_code=wf.strategy_code,
         strategy_category=meta.research_category,
-        universe_mode="synthetic_included" if any("synthetic" in v for v in prov_map.values()) else "real_only",
+        universe_mode="synthetic_included" if any("synthetic" in v for v in u.provenance_by_symbol.values()) else "real_only",
         symbols_json=json.dumps(wf.symbols),
-        benchmark_symbol=bench_symbol,
+        benchmark_symbol=u.bench_symbol,
         timeframe=timeframe,
         start_date=wf.folds[0].train_start if wf.folds else None,
         end_date=wf.folds[-1].test_end if wf.folds else None,
@@ -261,7 +323,12 @@ def execute_and_persist_walk_forward(
         fee_bps=price(fee_bps),
         slippage_bps=price(slippage_bps),
         parameters_json=json.dumps(
-            {"n_splits": n_splits, "train_ratio": str(train_ratio), "embargo_bars": embargo_bars}
+            {
+                "n_splits": n_splits,
+                "train_ratio": str(train_ratio),
+                "embargo_bars": embargo_bars,
+                "adjustment_mode": adjustment_mode,
+            }
         ),
         status="completed",
         sample_sufficiency=wf.sample_sufficiency,
@@ -290,8 +357,11 @@ def execute_and_persist_comparison(
     volume_participation: Decimal = Decimal("1.0"),
     max_positions: int = 5,
     fundamentals_by_symbol: dict[str, FundamentalSnapshot] | None = None,
+    adjustment_mode: AdjustmentMode = "split_bonus",
 ) -> tuple[StrategyComparisonResult, str]:
-    bars_by_symbol, prov_map, bench_bars, bench_symbol = _resolve_universe_bars(
+    if adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
+        raise ValueError(f"Unsupported adjustment_mode: {adjustment_mode!r}")
+    u = _resolve_universe_bars(
         session,
         instrument_ids=instrument_ids,
         timeframe=timeframe,
@@ -300,9 +370,9 @@ def execute_and_persist_comparison(
     )
     comp = compare_strategies(
         strategy_codes=strategy_codes,
-        bars_by_symbol=bars_by_symbol,
-        benchmark_bars=bench_bars,
-        benchmark_symbol=bench_symbol,
+        bars_by_symbol=u.bars_by_symbol,
+        benchmark_bars=u.bench_bars,
+        benchmark_symbol=u.bench_symbol,
         fundamentals_by_symbol=fundamentals_by_symbol,
         start_date=start_date,
         end_date=end_date,
@@ -311,23 +381,29 @@ def execute_and_persist_comparison(
         slippage_bps=slippage_bps,
         volume_participation=volume_participation,
         max_positions=max_positions,
-        provenance_by_symbol=prov_map,
+        provenance_by_symbol=u.provenance_by_symbol,
+        corporate_actions_by_symbol=u.ca_by_symbol,
+        benchmark_corporate_actions=u.bench_cas,
+        adjustment_mode=adjustment_mode,
+        source_warnings=u.source_warnings,
     )
     leader = comp.items[0] if comp.items else None
     row = ResearchRun(
         run_type="comparison",
         strategy_code=",".join(c.strategy_code for c in comp.items)[:64],
         strategy_category="Multi-Strategy",
-        universe_mode="synthetic_included" if any("synthetic" in v for v in prov_map.values()) else "real_only",
+        universe_mode="synthetic_included" if any("synthetic" in v for v in u.provenance_by_symbol.values()) else "real_only",
         symbols_json=json.dumps(comp.symbols),
-        benchmark_symbol=bench_symbol,
+        benchmark_symbol=u.bench_symbol,
         timeframe=timeframe,
         start_date=comp.start_date,
         end_date=comp.end_date,
         initial_cash=money(initial_cash),
         fee_bps=price(fee_bps),
         slippage_bps=price(slippage_bps),
-        parameters_json=json.dumps({"strategy_codes": list(strategy_codes)}),
+        parameters_json=json.dumps(
+            {"strategy_codes": list(strategy_codes), "adjustment_mode": adjustment_mode}
+        ),
         status="completed",
         sample_sufficiency=leader.sample_sufficiency if leader else "INSUFFICIENT_HISTORY",
         total_return_pct=leader.total_return_pct if leader else None,

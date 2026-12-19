@@ -21,10 +21,15 @@ from app.api.schemas import (
 from app.core.config import Settings
 from app.execution.costs import DEMO_V1
 from app.execution.paper.simulator import simulate
+from app.market_data.corporate_actions import adjust_bars_for_corporate_actions, to_corporate_action_inputs
 from app.market_data.sample import load_sample_bars
 from app.models.tables import Instrument
 from app.risk.engine import RiskLimits
-from app.services import load_candles_as_bars, run_paper_trading_workflow
+from app.services import (
+    list_corporate_actions,
+    resolve_candles_as_bars,
+    run_paper_trading_workflow,
+)
 
 router = APIRouter(
     prefix="/api/v1",
@@ -41,14 +46,25 @@ def run_backtest(
 ) -> BacktestRunResponse:
     req = payload or BacktestRunRequest()
 
+    run_warnings: list[str] = []
     if req.instrument_id is not None:
         inst = session.get(Instrument, req.instrument_id)
         if inst is None:
             raise LookupError(f"Instrument not found: {req.instrument_id}")
-        bars = load_candles_as_bars(session, instrument=inst, timeframe=req.timeframe)
-        if not bars:
+        resolved = resolve_candles_as_bars(session, instrument=inst, timeframe=req.timeframe)
+        if not resolved.bars:
             raise ValueError(f"No candles stored for instrument {inst.symbol} ({req.timeframe}).")
-        source_label = f"{inst.symbol}@{inst.exchange} ({inst.provenance})"
+        cas = to_corporate_action_inputs(list_corporate_actions(session, instrument_id=inst.id))
+        adj = adjust_bars_for_corporate_actions(
+            resolved.bars,
+            cas,
+            mode=req.adjustment_mode,
+        )
+        bars = adj.adjusted_bars
+        run_warnings.extend(resolved.warnings)
+        run_warnings.extend(adj.warnings)
+        src_desc = ",".join(resolved.selected_sources) or inst.provenance
+        source_label = f"{inst.symbol}@{inst.exchange} ({src_desc}, {req.adjustment_mode})"
     else:
         bars = load_sample_bars(settings.resolved_sample_csv())
         source_label = "LQDEMO@SAMPLE (synthetic sample fixture)"
@@ -90,6 +106,8 @@ def run_backtest(
         total_fees=sim.total_fees,
         total_slippage=sim.total_slippage,
         data_issues=sim.data_issues,
+        adjustment_mode=req.adjustment_mode,
+        warnings=run_warnings,
         trades=[SimTradeResponse(**t.__dict__) for t in sim.trades],
         orders=[SimOrderResponse(**o.__dict__) for o in sim.orders],
         risk_events=[SimRiskEventResponse(**e.__dict__) for e in sim.risk_events],

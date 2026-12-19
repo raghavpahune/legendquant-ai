@@ -27,9 +27,11 @@ from app.services.instruments import (
 )
 from app.services.journal import list_journal_entries, record_journal_entry
 from app.services.market_data import (
+    DEFAULT_REAL_SOURCE_PRIORITY,
     InstrumentCoverageSummary,
     ProviderIngestionSummary,
     ProviderLogSummary,
+    ResolvedCandleSeries,
     get_data_coverage,
     ingest_bars,
     ingest_from_provider,
@@ -37,6 +39,9 @@ from app.services.market_data import (
     list_ingestion_logs,
     load_candles_as_bars,
     record_corporate_actions,
+    resolve_adjusted_bars,
+    resolve_candles_as_bars,
+    resolve_latest_bar,
     summarize_provider_logs,
 )
 from app.services.orders import create_order, update_order_status
@@ -67,7 +72,14 @@ from app.services.portfolio import (
     get_portfolio_summary,
     update_peak_equity,
 )
-from app.services.positions import close_or_reduce_position, get_open_position, open_position
+from app.services.positions import (
+    apply_corporate_actions_to_position,
+    close_or_reduce_position,
+    get_open_position,
+    list_position_corporate_actions,
+    open_position,
+    reconcile_account_positions_corporate_actions,
+)
 from app.services.risk_decisions import (
     record_risk_decision,
     to_domain_limits,
@@ -82,6 +94,7 @@ from app.services.strategies import (
 )
 
 __all__ = [
+    "DEFAULT_REAL_SOURCE_PRIORITY",
     "DEMO_ACCOUNT_NAME",
     "DemoAccountProtectionError",
     "DuplicateOrderError",
@@ -96,6 +109,8 @@ __all__ = [
     "ProviderIngestionSummary",
     "ProviderLogSummary",
     "ProvenanceMismatchError",
+    "ResolvedCandleSeries",
+    "apply_corporate_actions_to_position",
     "close_open_position",
     "close_or_reduce_position",
     "create_order",
@@ -129,10 +144,12 @@ __all__ = [
     "list_ingestion_logs",
     "list_instrument_mappings",
     "list_journal_entries",
+    "list_position_corporate_actions",
     "list_research_runs",
     "list_strategy_historical_performance",
     "load_candles_as_bars",
     "open_position",
+    "reconcile_account_positions_corporate_actions",
     "record_audit",
     "record_corporate_actions",
     "record_execution",
@@ -141,6 +158,9 @@ __all__ = [
     "record_signal",
     "register_instrument_mapping",
     "reset_demo_account",
+    "resolve_adjusted_bars",
+    "resolve_candles_as_bars",
+    "resolve_latest_bar",
     "run_paper_trading_workflow",
     "scan_instruments",
     "seed_available_strategies",

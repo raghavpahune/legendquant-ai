@@ -267,6 +267,8 @@ class CandleResponse(OrmResponse):
     volume: int
     source: str
     quality_status: str
+    is_adjusted: bool = False
+    adjustment_mode: str = "unadjusted"
 
 
 class SampleIngestResponse(BaseModel):
@@ -535,6 +537,40 @@ class PositionCloseRequest(StrictModel):
     exit_reason: str = Field(default="manual_exit", min_length=1, max_length=32)
 
 
+class PositionCorporateActionResponse(OrmResponse):
+    id: str
+    account_id: str
+    position_id: str
+    corporate_action_id: str
+    action_type: str
+    ex_date: date
+    share_factor: Decimal
+    fractional_delta: Decimal
+    before_quantity: int
+    after_quantity: int
+    before_average_price: Decimal
+    after_average_price: Decimal
+    before_stop_price: Decimal
+    after_stop_price: Decimal
+    before_target_price: Decimal | None
+    after_target_price: Decimal | None
+    before_fractional_entitlement: Decimal
+    after_fractional_entitlement: Decimal
+    notes: str
+    applied_at: datetime
+
+
+class PositionReconcileRequest(StrictModel):
+    account_id: str = Field(min_length=1)
+    as_of_date: date | None = None
+
+
+class PositionReconcileResponse(BaseModel):
+    account_id: str
+    applied_count: int
+    adjustments: list[PositionCorporateActionResponse]
+
+
 class PositionResponse(OrmResponse):
     id: str
     account_id: str
@@ -547,6 +583,11 @@ class PositionResponse(OrmResponse):
     average_price: Decimal
     stop_price: Decimal
     target_price: Decimal | None
+    original_quantity: int | None = None
+    original_average_price: Decimal | None = None
+    original_stop_price: Decimal | None = None
+    original_target_price: Decimal | None = None
+    fractional_entitlement: Decimal = Decimal("0.000000")
     status: str
     opened_at: datetime
     closed_at: datetime | None
@@ -617,6 +658,7 @@ class BacktestRunRequest(StrictModel):
     max_drawdown_fraction: Decimal = Field(default=Decimal("0.10"), gt=Decimal("0"), le=Decimal("1"))
     volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
     target_fraction: Decimal | None = Field(default=None, gt=Decimal("0"))
+    adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
 
 
 class SimTradeResponse(BaseModel):
@@ -680,6 +722,8 @@ class BacktestRunResponse(BaseModel):
     total_fees: Decimal
     total_slippage: Decimal
     data_issues: list[str]
+    adjustment_mode: str = "split_bonus"
+    warnings: list[str] = Field(default_factory=list)
     trades: list[SimTradeResponse]
     orders: list[SimOrderResponse]
     risk_events: list[SimRiskEventResponse]
@@ -735,6 +779,7 @@ class MultiStockScanRequest(StrictModel):
     setup_type: Literal["any", "breakout", "pullback"] = "any"
     min_score: int = Field(default=0, ge=0, le=100)
     sort_by: Literal["score", "rs_return", "relative_volume", "change_pct", "close"] = "score"
+    adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     save_history: bool = False
 
 
@@ -785,6 +830,8 @@ class MultiStockScanResultItemResponse(BaseModel):
     max_available_score: int
     score_reasons: list[ScoreComponentResponse]
     data_issues: list[str]
+    adjustment_mode: str = "split_bonus"
+    adjusted_action_count: int = 0
 
 
 class MultiStockScanSummaryResponse(BaseModel):
@@ -796,6 +843,8 @@ class MultiStockScanSummaryResponse(BaseModel):
     timeframe: str
     benchmark_symbol: str | None
     results: list[MultiStockScanResultItemResponse]
+    adjustment_mode: str = "split_bonus"
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ResearchBacktestRequest(StrictModel):
@@ -811,7 +860,37 @@ class ResearchBacktestRequest(StrictModel):
     slippage_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
     volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
     max_positions: int = Field(default=5, ge=1, le=50)
+    adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
+
+
+class ResearchAppliedActionResponse(BaseModel):
+    symbol: str
+    action_id: str
+    action_type: str
+    ex_date: str
+    share_factor: Decimal
+    price_factor: Decimal
+    cash_amount: Decimal | None
+    source: str
+    bars_affected: int
+    notes: str
+
+
+class PositionContinuityEventResponse(BaseModel):
+    symbol: str
+    ex_date: str
+    action_type: str
+    before_quantity: int
+    after_quantity: int
+    fractional_entitlement: Decimal
+    before_average_price: Decimal
+    after_average_price: Decimal
+    before_stop_price: Decimal
+    after_stop_price: Decimal
+    before_target_price: Decimal | None
+    after_target_price: Decimal | None
+    notes: str
 
 
 class ResearchTradeResponse(BaseModel):
@@ -896,6 +975,9 @@ class ResearchBacktestResponse(BaseModel):
     trades: list[ResearchTradeResponse]
     skipped_symbols: list[str]
     warnings: list[str]
+    adjustment_mode: str = "split_bonus"
+    applied_corporate_actions: list[ResearchAppliedActionResponse] = Field(default_factory=list)
+    position_adjustments: list[PositionContinuityEventResponse] = Field(default_factory=list)
 
 
 class WalkForwardRequest(StrictModel):
@@ -912,6 +994,7 @@ class WalkForwardRequest(StrictModel):
     slippage_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
     volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
     max_positions: int = Field(default=5, ge=1, le=50)
+    adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
 
 
@@ -949,6 +1032,7 @@ class WalkForwardResponse(BaseModel):
     overfitting_warning: str | None
     sample_sufficiency: str
     warnings: list[str]
+    adjustment_mode: str = "split_bonus"
 
 
 class StrategyComparisonRequest(StrictModel):
@@ -964,6 +1048,7 @@ class StrategyComparisonRequest(StrictModel):
     slippage_bps: Decimal = Field(default=Decimal("5"), ge=Decimal("0"), le=Decimal("200"))
     volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
     max_positions: int = Field(default=5, ge=1, le=50)
+    adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
 
 
@@ -993,6 +1078,7 @@ class StrategyComparisonResponse(BaseModel):
     benchmark_symbol: str | None
     items: list[StrategyComparisonItemResponse]
     warnings: list[str]
+    adjustment_mode: str = "split_bonus"
 
 
 class ResearchRunSummaryResponse(OrmResponse):
@@ -1032,6 +1118,7 @@ class PaperWorkflowRunRequest(StrictModel):
     initial_cash: Decimal = Field(default=Decimal("1000000.00"), gt=Decimal("0"))
     volume_participation: Decimal = Field(default=Decimal("1.0"), gt=Decimal("0"), le=Decimal("1"))
     target_fraction: Decimal | None = Field(default=None, gt=Decimal("0"))
+    adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
 
 
 class PaperRunSummaryResponse(BaseModel):

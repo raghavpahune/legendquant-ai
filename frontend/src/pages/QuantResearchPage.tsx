@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { EquityChart } from '../components/EquityChart';
 import type {
+  AdjustmentMode,
   Instrument,
   ResearchBacktestPayload,
   ResearchBacktestResult,
@@ -52,6 +53,7 @@ export function QuantResearchPage({
   const [slippageBps, setSlippageBps] = useState('5');
   const [participation, setParticipation] = useState('1.0');
   const [maxPositions, setMaxPositions] = useState('5');
+  const [adjustmentMode, setAdjustmentMode] = useState<AdjustmentMode>('split_bonus');
 
   // Walk-forward params
   const [wfSplits, setWfSplits] = useState('3');
@@ -114,6 +116,7 @@ export function QuantResearchPage({
         slippage_bps: slippageBps,
         volume_participation: participation,
         max_positions: Number(maxPositions) || 5,
+        adjustment_mode: adjustmentMode,
       });
       setBtResult(res);
     } catch {
@@ -138,6 +141,7 @@ export function QuantResearchPage({
         slippage_bps: slippageBps,
         volume_participation: participation,
         max_positions: Number(maxPositions) || 5,
+        adjustment_mode: adjustmentMode,
       });
       setWfResult(wf);
     } catch {
@@ -161,6 +165,7 @@ export function QuantResearchPage({
         slippage_bps: slippageBps,
         volume_participation: participation,
         max_positions: Number(maxPositions) || 5,
+        adjustment_mode: adjustmentMode,
       });
       setCmpResult(cmp);
     } catch {
@@ -275,6 +280,18 @@ export function QuantResearchPage({
             <div className="field">
               <label htmlFor="qr-maxpos">Max Open Positions</label>
               <input id="qr-maxpos" value={maxPositions} onChange={(e) => setMaxPositions(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="qr-adj-mode">Corporate Action Mode</label>
+              <select
+                id="qr-adj-mode"
+                value={adjustmentMode}
+                onChange={(e) => setAdjustmentMode(e.target.value as AdjustmentMode)}
+              >
+                <option value="split_bonus">Split + Bonus Adjusted</option>
+                <option value="split_bonus_dividend">Split + Bonus + Dividend</option>
+                <option value="unadjusted">Unadjusted (+ Open Position Continuity)</option>
+              </select>
             </div>
             {tab !== 'walk-forward' && (
               <>
@@ -431,6 +448,76 @@ export function QuantResearchPage({
                   title={`${btResult.strategy_code} (${btResult.start_date} to ${btResult.end_date})`}
                 />
               </div>
+
+              {btResult.applied_corporate_actions && btResult.applied_corporate_actions.length > 0 && (
+                <div className="card">
+                  <h3 className="card-title">
+                    Corporate Action Adjustments Applied ({btResult.adjustment_mode ?? adjustmentMode})
+                  </h3>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Symbol</th>
+                          <th>Type</th>
+                          <th>Ex-Date</th>
+                          <th>Share Factor</th>
+                          <th>Price Factor</th>
+                          <th>Bars Adjusted</th>
+                          <th>Source</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {btResult.applied_corporate_actions.map((ca, idx) => (
+                          <tr key={`${ca.action_id}-${idx}`}>
+                            <td><strong>{ca.symbol}</strong></td>
+                            <td><span className="badge badge-paper">{ca.action_type}</span></td>
+                            <td className="mono">{ca.ex_date}</td>
+                            <td className="num">{ca.share_factor}</td>
+                            <td className="num">{ca.price_factor}</td>
+                            <td className="num">{ca.bars_affected}</td>
+                            <td className="mono">{ca.source}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {btResult.position_adjustments && btResult.position_adjustments.length > 0 && (
+                <div className="card">
+                  <h3 className="card-title">Open-Position Continuity Events Across Ex-Dates</h3>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Symbol</th>
+                          <th>Ex-Date</th>
+                          <th>Action</th>
+                          <th>Qty (Before → After)</th>
+                          <th>Avg Entry (Before → After)</th>
+                          <th>Stop (Before → After)</th>
+                          <th>Frac Entitlement</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {btResult.position_adjustments.map((pe, idx) => (
+                          <tr key={`${pe.symbol}-${pe.ex_date}-${idx}`}>
+                            <td><strong>{pe.symbol}</strong></td>
+                            <td className="mono">{pe.ex_date}</td>
+                            <td><span className="badge badge-paper">{pe.action_type}</span></td>
+                            <td className="num">{pe.before_quantity} → {pe.after_quantity}</td>
+                            <td className="num">{pe.before_average_price} → {pe.after_average_price}</td>
+                            <td className="num">{pe.before_stop_price} → {pe.after_stop_price}</td>
+                            <td className="num">{pe.fractional_entitlement}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               <div className="card">
                 <h3 className="card-title">Market-Regime Performance Breakdown</h3>

@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { PriceChart } from '../components/PriceChart';
 import type {
+  AdjustmentMode,
   Candle,
   Instrument,
   InstrumentScanItem,
@@ -58,6 +59,7 @@ export function MarketScannerPage({
   const [minMarketCap, setMinMarketCap] = useState('');
   const [minScore, setMinScore] = useState('0');
   const [sortBy, setSortBy] = useState<MultiStockScanPayload['sort_by']>('score');
+  const [adjustmentMode, setAdjustmentMode] = useState<AdjustmentMode>('split_bonus');
   const [benchmarkId, setBenchmarkId] = useState('');
   const [selectedQuantItem, setSelectedQuantItem] = useState<MultiStockScanItem | null>(null);
 
@@ -94,6 +96,7 @@ export function MarketScannerPage({
       setup_type: setupType,
       min_score: Number(minScore) || 0,
       sort_by: sortBy,
+      adjustment_mode: adjustmentMode,
       save_history: true,
     };
     await onRunQuantScan(payload);
@@ -262,6 +265,18 @@ export function MarketScannerPage({
                 ))}
               </select>
             </div>
+            <div className="field">
+              <label htmlFor="ms-adj-mode">Corporate Action Adjustment</label>
+              <select
+                id="ms-adj-mode"
+                value={adjustmentMode}
+                onChange={(e) => setAdjustmentMode(e.target.value as AdjustmentMode)}
+              >
+                <option value="split_bonus">Split + Bonus Adjusted</option>
+                <option value="split_bonus_dividend">Split + Bonus + Dividend</option>
+                <option value="unadjusted">Unadjusted (Raw Series)</option>
+              </select>
+            </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
@@ -292,7 +307,17 @@ export function MarketScannerPage({
               {quantScan.benchmark_symbol && (
                 <span className="badge badge-paper">Benchmark: {quantScan.benchmark_symbol}</span>
               )}
+              {quantScan.adjustment_mode && (
+                <span className="badge badge-muted">Series: {quantScan.adjustment_mode}</span>
+              )}
             </div>
+
+            {quantScan.warnings && quantScan.warnings.length > 0 && (
+              <div className="banner banner-warn">
+                <strong>Source / Adjustment Diagnostics:</strong>{' '}
+                {quantScan.warnings.slice(0, 4).join(' · ')}
+              </div>
+            )}
 
             {quantScan.results.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>
