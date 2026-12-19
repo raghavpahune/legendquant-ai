@@ -5,9 +5,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session, require_api_auth
-from app.api.schemas import InstrumentCreateRequest, InstrumentResponse
+from app.api.schemas import (
+    CorporateActionResponse,
+    InstrumentCreateRequest,
+    InstrumentMappingCreateRequest,
+    InstrumentMappingResponse,
+    InstrumentResponse,
+)
 from app.models.tables import Instrument
-from app.services import get_or_create_instrument
+from app.services import (
+    get_or_create_instrument,
+    list_corporate_actions,
+    list_instrument_mappings,
+    register_instrument_mapping,
+)
 
 router = APIRouter(
     prefix="/api/v1/instruments",
@@ -35,5 +46,55 @@ def register_instrument(
         currency=payload.currency,
         is_sample=payload.is_sample,
         provenance=payload.provenance,
+        sector=payload.sector,
+        isin=payload.isin,
+        lot_size=payload.lot_size,
     )
     return InstrumentResponse.model_validate(inst)
+
+
+@router.get("/{instrument_id}/mappings", response_model=list[InstrumentMappingResponse])
+def get_instrument_mappings(
+    instrument_id: str,
+    session: Session = Depends(get_db_session),
+) -> list[InstrumentMappingResponse]:
+    if session.get(Instrument, instrument_id) is None:
+        raise LookupError(f"Instrument not found: {instrument_id}")
+    rows = list_instrument_mappings(session, instrument_id=instrument_id)
+    return [InstrumentMappingResponse.model_validate(row) for row in rows]
+
+
+@router.post(
+    "/{instrument_id}/mappings",
+    response_model=InstrumentMappingResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def upsert_instrument_mapping(
+    instrument_id: str,
+    payload: InstrumentMappingCreateRequest,
+    session: Session = Depends(get_db_session),
+) -> InstrumentMappingResponse:
+    instrument = session.get(Instrument, instrument_id)
+    if instrument is None:
+        raise LookupError(f"Instrument not found: {instrument_id}")
+    mapping = register_instrument_mapping(
+        session,
+        instrument=instrument,
+        provider=payload.provider,
+        exchange=payload.exchange,
+        provider_symbol=payload.provider_symbol,
+        provider_token=payload.provider_token,
+    )
+    return InstrumentMappingResponse.model_validate(mapping)
+
+
+@router.get(
+    "/{instrument_id}/corporate-actions",
+    response_model=list[CorporateActionResponse],
+)
+def get_instrument_corporate_actions(
+    instrument_id: str,
+    session: Session = Depends(get_db_session),
+) -> list[CorporateActionResponse]:
+    rows = list_corporate_actions(session, instrument_id=instrument_id)
+    return [CorporateActionResponse.model_validate(row) for row in rows]

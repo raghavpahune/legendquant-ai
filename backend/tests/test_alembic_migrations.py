@@ -36,7 +36,10 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         "candles",
         "executions",
         "instruments",
+        "instrument_symbol_mappings",
         "journal_entries",
+        "market_data_ingestion_logs",
+        "corporate_actions",
         "orders",
         "positions",
         "risk_decisions",
@@ -46,6 +49,8 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         "alembic_version",
     }.issubset(tables)
 
+    inst_cols = {col["name"] for col in inspector.get_columns("instruments")}
+    assert {"sector", "isin", "lot_size"}.issubset(inst_cols)
     acct_cols = {col["name"] for col in inspector.get_columns("accounts")}
     assert {"account_type", "peak_equity", "updated_at"}.issubset(acct_cols)
     order_cols = {col["name"] for col in inspector.get_columns("orders")}
@@ -53,6 +58,14 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         order_cols
     )
     engine.dispose()
+
+    command.downgrade(cfg, "0002_phase2_financial_types_and_constraints")
+    engine_v2 = make_engine(db_url)
+    v2_tables = set(inspect(engine_v2).get_table_names())
+    assert "instrument_symbol_mappings" not in v2_tables
+    assert "corporate_actions" not in v2_tables
+    assert "market_data_ingestion_logs" not in v2_tables
+    engine_v2.dispose()
 
     command.downgrade(cfg, "0001_initial_schema")
     engine_v1 = make_engine(db_url)
@@ -121,6 +134,7 @@ def test_alembic_upgrade_preserves_existing_0001_records_without_deletion(tmp_pa
             journal = session.get(JournalEntry, "jrn-1")
 
             assert inst is not None and inst.provenance == "synthetic_sample"
+            assert inst.lot_size == 1
             assert candle is not None
             assert candle.open == Decimal("100.0000")
             assert candle.close == Decimal("110.0000")

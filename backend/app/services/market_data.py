@@ -1,17 +1,54 @@
-"""Market-data ingestion and chronological candle retrieval service."""
+"""Market-data ingestion, provider persistence, corporate actions, and candle retrieval."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import date, timezone
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.money import price
+from app.core.money import money, price
+from app.database.session import session_scope
 from app.market_data.bars import Bar
-from app.market_data.quality import parse_timestamp, series_issues
-from app.models.tables import Candle, Instrument
+from app.market_data.calendar import (
+    KNOWN_NSE_BSE_HOLIDAYS,
+    is_indian_session_time,
+    missing_exchange_sessions,
+    normalize_exchange_symbol,
+)
+from app.market_data.providers import (
+    CorporateActionRecord,
+    HistoricalFetchRequest,
+    MarketDataProviderError,
+    ProviderRegistry,
+)
+from app.market_data.quality import parse_timestamp, series_issues, validate_ohlc
+from app.models.tables import (
+    Candle,
+    CorporateAction,
+    Instrument,
+    InstrumentSymbolMapping,
+    MarketDataIngestionLog,
+)
 from app.services.exceptions import ProvenanceMismatchError
-from app.services.instruments import get_or_create_instrument
+from app.services.instruments import get_or_create_instrument, register_instrument_mapping
+
+
+@dataclass(frozen=True)
+class ProviderIngestionSummary:
+    provider: str
+    provenance: str
+    instrument: Instrument
+    mapping: InstrumentSymbolMapping | None
+    candles_fetched: int
+    candles_inserted: int
+    candles_skipped_duplicate: int
+    total_candles: int
+    corporate_actions_inserted: int
+    missing_sessions: list[str]
+    warnings: list[str]
+    log_id: str
+    status: str
 
 
 def ingest_bars(
@@ -21,9 +58,15 @@ def ingest_bars(
     instrument: Instrument | None = None,
     holidays: Iterable[date] | None = None,
     provenance: str | None = None,
+    check_missing_sessions: bool = True,
+    allow_real_provenance_coexistence: bool = False,
 ) -> tuple[Instrument, list[Candle]]:
     """Validate and idempotently persist OHLCV bars as UTC Candles."""
-    issues = series_issues(bars, holidays=holidays)
+    issues = series_issues(
+        bars,
+        holidays=holidays,
+        check_missing_sessions=check_missing_sessions,
+    )
     if issues:
         raise ValueError(f"Market data failed validation: {'; '.join(issues)}")
 
@@ -47,9 +90,20 @@ def ingest_bars(
             exchange=sample_bar.exchange,
             is_sample=is_sample,
             provenance=resolved_provenance,
+            allow_real_provenance_coexistence=allow_real_provenance_coexistence,
         )
     else:
-        if instrument.provenance != resolved_provenance or instrument.is_sample != (1 if is_sample else 0):
+        expected_flag = 1 if is_sample else 0
+        is_both_real = (
+            allow_real_provenance_coexistence
+            and instrument.is_sample == 0
+            and expected_flag == 0
+            and instrument.provenance in {"historical_import", "broker_feed"}
+            and resolved_provenance in {"historical_import", "broker_feed"}
+        )
+        if not is_both_real and (
+            instrument.provenance != resolved_provenance or instrument.is_sample != expected_flag
+        ):
             raise ProvenanceMismatchError(
                 f"Instrument provenance '{instrument.provenance}' does not match '{resolved_provenance}'"
             )
@@ -125,3 +179,400 @@ def load_candles_as_bars(
         )
         for row in rows
     ]
+
+
+def record_corporate_actions(
+    session: Session,
+    *,
+    instrument: Instrument,
+    actions: list[CorporateActionRecord],
+) -> list[CorporateAction]:
+    """Idempotently persist corporate action metadata (dividends, splits, bonuses)."""
+    if not actions:
+        return []
+    existing_keys = set(
+        session.execute(
+            select(
+                CorporateAction.action_type,
+                CorporateAction.ex_date,
+                CorporateAction.source,
+            ).where(CorporateAction.instrument_id == instrument.id)
+        ).all()
+    )
+    created: list[CorporateAction] = []
+    for item in actions:
+        action_type = item.action_type.strip().lower()
+        if action_type not in {"dividend", "split", "bonus", "rights", "merger", "other"}:
+            raise ValueError(f"Unsupported corporate action type: {item.action_type!r}")
+        source = (item.source or "historical_import").strip()
+        key = (action_type, item.ex_date, source)
+        if key in existing_keys:
+            continue
+        row = CorporateAction(
+            instrument_id=instrument.id,
+            action_type=action_type,
+            ex_date=item.ex_date,
+            ratio_numerator=(
+                price(item.ratio_numerator) if item.ratio_numerator is not None else None
+            ),
+            ratio_denominator=(
+                price(item.ratio_denominator) if item.ratio_denominator is not None else None
+            ),
+            cash_amount=(
+                money(item.cash_amount, allow_negative=False)
+                if item.cash_amount is not None
+                else None
+            ),
+            source=source,
+            notes=item.notes.strip(),
+        )
+        session.add(row)
+        created.append(row)
+        existing_keys.add(key)
+
+    session.flush()
+    return created
+
+
+def list_corporate_actions(
+    session: Session,
+    *,
+    instrument_id: str,
+) -> list[CorporateAction]:
+    if session.get(Instrument, instrument_id) is None:
+        raise LookupError(f"Instrument not found: {instrument_id}")
+    return list(
+        session.scalars(
+            select(CorporateAction)
+            .where(CorporateAction.instrument_id == instrument_id)
+            .order_by(CorporateAction.ex_date.asc(), CorporateAction.created_at.asc())
+        ).all()
+    )
+
+
+def list_ingestion_logs(
+    session: Session,
+    *,
+    provider: str | None = None,
+    symbol: str | None = None,
+    limit: int = 100,
+) -> list[MarketDataIngestionLog]:
+    stmt = select(MarketDataIngestionLog)
+    if provider is not None:
+        stmt = stmt.where(MarketDataIngestionLog.provider == provider.strip().lower())
+    if symbol is not None:
+        stmt = stmt.where(MarketDataIngestionLog.symbol == symbol.strip().upper())
+    stmt = stmt.order_by(MarketDataIngestionLog.created_at.desc()).limit(limit)
+    return list(session.scalars(stmt).all())
+
+
+def _write_failure_ingestion_log(
+    session: Session,
+    *,
+    log_session_factory: sessionmaker[Session] | None,
+    provider: str,
+    instrument_id: str | None,
+    symbol: str,
+    exchange: str,
+    timeframe: str,
+    provenance: str,
+    status: str,
+    bars_fetched: int,
+    missing_sessions_count: int,
+    invalid_bars_count: int,
+    error_message: str,
+) -> None:
+    def _build(bound_instrument_id: str | None) -> MarketDataIngestionLog:
+        return MarketDataIngestionLog(
+            provider=provider,
+            instrument_id=bound_instrument_id,
+            symbol=symbol,
+            exchange=exchange,
+            timeframe=timeframe,
+            provenance=provenance,
+            status=status,
+            bars_fetched=bars_fetched,
+            bars_inserted=0,
+            bars_skipped_duplicate=0,
+            missing_sessions_count=missing_sessions_count,
+            invalid_bars_count=invalid_bars_count,
+            error_message=error_message[:1000],
+        )
+
+    if log_session_factory is not None:
+        # Release any active read/write transaction (important for SQLite write locks)
+        # before persisting the failure log on an independent committed transaction.
+        session.rollback()
+        with session_scope(log_session_factory) as log_session:
+            committed_inst_id = (
+                instrument_id
+                if instrument_id and log_session.get(Instrument, instrument_id) is not None
+                else None
+            )
+            log_session.add(_build(committed_inst_id))
+        return
+
+    session.add(_build(instrument_id))
+    session.flush()
+
+
+def ingest_from_provider(
+    session: Session,
+    *,
+    registry: ProviderRegistry,
+    provider_name: str,
+    request: HistoricalFetchRequest,
+    holidays: Iterable[date] | None = None,
+    allow_missing_sessions: bool = False,
+    log_session_factory: sessionmaker[Session] | None = None,
+) -> ProviderIngestionSummary:
+    """Fetch, normalize, validate, and persist NSE/BSE bars from a registered provider.
+
+    Never generates synthetic replacement bars when a provider fails.
+    """
+    provider = registry.get(provider_name)
+    clean_sym, clean_exch = normalize_exchange_symbol(request.symbol, request.exchange)
+    if clean_exch == "SAMPLE":
+        raise ProvenanceMismatchError(
+            "Synthetic SAMPLE instruments cannot be ingested via market-data providers."
+        )
+
+    default_prov = (
+        "broker_feed"
+        if provider.name in {"kite_connect", "upstox", "angel_one"}
+        else "historical_import"
+    )
+    existing_inst = session.scalar(
+        select(Instrument).where(
+            Instrument.symbol == clean_sym,
+            Instrument.exchange == clean_exch,
+        )
+    )
+    if existing_inst is not None and existing_inst.is_sample == 1:
+        raise ProvenanceMismatchError(
+            f"Instrument {clean_sym}@{clean_exch} is synthetic_sample; refusing real ingestion."
+        )
+
+    existing_mapping: InstrumentSymbolMapping | None = None
+    if existing_inst is not None:
+        existing_mapping = session.scalar(
+            select(InstrumentSymbolMapping).where(
+                InstrumentSymbolMapping.instrument_id == existing_inst.id,
+                InstrumentSymbolMapping.provider == provider.name,
+            )
+        )
+
+    resolved_request = replace(
+        request,
+        symbol=clean_sym,
+        exchange=clean_exch,
+        provider_symbol=request.provider_symbol
+        or (existing_mapping.provider_symbol if existing_mapping else None),
+        provider_token=request.provider_token
+        or (existing_mapping.provider_token if existing_mapping else None),
+    )
+
+    try:
+        fetch_result = provider.fetch_historical_bars(resolved_request)
+    except (MarketDataProviderError, ValueError) as exc:
+        _write_failure_ingestion_log(
+            session,
+            log_session_factory=log_session_factory,
+            provider=provider.name,
+            instrument_id=existing_inst.id if existing_inst else None,
+            symbol=clean_sym,
+            exchange=clean_exch,
+            timeframe=resolved_request.timeframe,
+            provenance=default_prov,
+            status="failed",
+            bars_fetched=0,
+            missing_sessions_count=0,
+            invalid_bars_count=0,
+            error_message=str(exc),
+        )
+        raise
+
+    if not fetch_result.bars:
+        msg = "Provider returned zero historical bars."
+        _write_failure_ingestion_log(
+            session,
+            log_session_factory=log_session_factory,
+            provider=provider.name,
+            instrument_id=existing_inst.id if existing_inst else None,
+            symbol=clean_sym,
+            exchange=clean_exch,
+            timeframe=resolved_request.timeframe,
+            provenance=fetch_result.provenance,
+            status="rejected",
+            bars_fetched=0,
+            missing_sessions_count=0,
+            invalid_bars_count=0,
+            error_message=msg,
+        )
+        raise ValueError(msg)
+
+    combined_holidays = set(KNOWN_NSE_BSE_HOLIDAYS)
+    if holidays:
+        combined_holidays.update(holidays)
+
+    issues = series_issues(
+        fetch_result.bars,
+        holidays=combined_holidays,
+        check_missing_sessions=False,
+    )
+    if resolved_request.timeframe not in {"1d", "1w"}:
+        for bar in fetch_result.bars:
+            if not is_indian_session_time(
+                bar.bar_time,
+                exchange=clean_exch,
+                timeframe=resolved_request.timeframe,
+            ):
+                issues.append(f"out_of_session_intraday:{bar.bar_time}")
+                break
+
+    invalid_count = sum(
+        1
+        for bar in fetch_result.bars
+        if validate_ohlc(bar.open, bar.high, bar.low, bar.close, bar.volume) != "ok"
+    )
+    if issues:
+        msg = f"Market data failed validation: {'; '.join(issues)}"
+        _write_failure_ingestion_log(
+            session,
+            log_session_factory=log_session_factory,
+            provider=provider.name,
+            instrument_id=existing_inst.id if existing_inst else None,
+            symbol=clean_sym,
+            exchange=clean_exch,
+            timeframe=resolved_request.timeframe,
+            provenance=fetch_result.provenance,
+            status="rejected",
+            bars_fetched=len(fetch_result.bars),
+            missing_sessions_count=0,
+            invalid_bars_count=invalid_count,
+            error_message=msg,
+        )
+        raise ValueError(msg)
+
+    missing_sessions = missing_exchange_sessions(
+        [bar.bar_time for bar in fetch_result.bars],
+        exchange=clean_exch,
+        timeframe=resolved_request.timeframe,
+        holidays=combined_holidays,
+    )
+    if missing_sessions and not allow_missing_sessions:
+        msg = (
+            f"Missing exchange trading sessions detected ({len(missing_sessions)}): "
+            f"{', '.join(missing_sessions[:5])}"
+        )
+        _write_failure_ingestion_log(
+            session,
+            log_session_factory=log_session_factory,
+            provider=provider.name,
+            instrument_id=existing_inst.id if existing_inst else None,
+            symbol=clean_sym,
+            exchange=clean_exch,
+            timeframe=resolved_request.timeframe,
+            provenance=fetch_result.provenance,
+            status="rejected",
+            bars_fetched=len(fetch_result.bars),
+            missing_sessions_count=len(missing_sessions),
+            invalid_bars_count=0,
+            error_message=msg,
+        )
+        raise ValueError(msg)
+
+    meta = fetch_result.instrument_metadata
+    instrument = get_or_create_instrument(
+        session,
+        symbol=clean_sym,
+        exchange=clean_exch,
+        name=meta.name if meta else None,
+        currency=meta.currency if meta else "INR",
+        is_sample=False,
+        provenance=fetch_result.provenance,
+        sector=resolved_request.sector or (meta.sector if meta else None),
+        isin=resolved_request.isin or (meta.isin if meta else None),
+        lot_size=meta.lot_size if meta else 1,
+        allow_real_provenance_coexistence=True,
+    )
+
+    mapping_symbol = (
+        resolved_request.provider_symbol
+        or (meta.provider_symbol if meta and meta.provider_symbol else None)
+        or clean_sym
+    )
+    mapping = register_instrument_mapping(
+        session,
+        instrument=instrument,
+        provider=provider.name,
+        exchange=clean_exch,
+        provider_symbol=mapping_symbol,
+        provider_token=resolved_request.provider_token or (meta.provider_token if meta else None),
+    )
+
+    _, inserted_candles = ingest_bars(
+        session,
+        fetch_result.bars,
+        instrument=instrument,
+        holidays=combined_holidays,
+        provenance=fetch_result.provenance,
+        check_missing_sessions=False,
+        allow_real_provenance_coexistence=True,
+    )
+    inserted_actions = record_corporate_actions(
+        session,
+        instrument=instrument,
+        actions=fetch_result.corporate_actions,
+    )
+
+    total_candles = len(
+        session.scalars(
+            select(Candle.id).where(
+                Candle.instrument_id == instrument.id,
+                Candle.timeframe == resolved_request.timeframe,
+            )
+        ).all()
+    )
+
+    fetched_count = len(fetch_result.bars)
+    inserted_count = len(inserted_candles)
+    skipped_dup_count = max(0, fetched_count - inserted_count)
+    warnings = list(fetch_result.warnings)
+    if missing_sessions:
+        warnings.append(f"missing_exchange_sessions:{len(missing_sessions)}")
+
+    status_label = "partial" if missing_sessions else "success"
+    log_row = MarketDataIngestionLog(
+        provider=provider.name,
+        instrument_id=instrument.id,
+        symbol=clean_sym,
+        exchange=clean_exch,
+        timeframe=resolved_request.timeframe,
+        provenance=fetch_result.provenance,
+        status=status_label,
+        bars_fetched=fetched_count,
+        bars_inserted=inserted_count,
+        bars_skipped_duplicate=skipped_dup_count,
+        missing_sessions_count=len(missing_sessions),
+        invalid_bars_count=0,
+        error_message="; ".join(warnings)[:1000],
+    )
+    session.add(log_row)
+    session.flush()
+
+    return ProviderIngestionSummary(
+        provider=provider.name,
+        provenance=fetch_result.provenance,
+        instrument=instrument,
+        mapping=mapping,
+        candles_fetched=fetched_count,
+        candles_inserted=inserted_count,
+        candles_skipped_duplicate=skipped_dup_count,
+        total_candles=total_candles,
+        corporate_actions_inserted=len(inserted_actions),
+        missing_sessions=missing_sessions,
+        warnings=warnings,
+        log_id=log_row.id,
+        status=status_label,
+    )

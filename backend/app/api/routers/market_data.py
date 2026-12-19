@@ -2,20 +2,39 @@
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.api.deps import get_app_settings, get_db_session, require_api_auth
+from app.api.deps import (
+    get_app_settings,
+    get_db_session,
+    get_provider_registry,
+    get_session_factory,
+    require_api_auth,
+)
 from app.api.schemas import (
     CandleResponse,
+    HistoricalIngestRequest,
+    HistoricalIngestResponse,
+    IngestionLogResponse,
+    InstrumentMappingResponse,
     InstrumentResponse,
     InstrumentScanResponse,
     MarketScanRequest,
+    ProviderCapabilityResponse,
+    ProviderStatusResponse,
     SampleIngestResponse,
 )
 from app.core.config import Settings
+from app.market_data.calendar import normalize_exchange_symbol
+from app.market_data.providers import HistoricalFetchRequest, ProviderRegistry
 from app.market_data.sample import load_sample_bars
 from app.models.tables import Candle, Instrument
-from app.services import ingest_bars, scan_instruments
+from app.services import (
+    ingest_bars,
+    ingest_from_provider,
+    list_ingestion_logs,
+    scan_instruments,
+)
 
 router = APIRouter(
     prefix="/api/v1/market-data",
@@ -62,6 +81,100 @@ def list_candles(
         stmt = stmt.where(Candle.instrument_id == instrument_id)
     rows = list(session.scalars(stmt).all())
     return [CandleResponse.model_validate(row) for row in rows]
+
+
+@router.get("/providers", response_model=list[ProviderStatusResponse])
+def list_market_data_providers(
+    registry: ProviderRegistry = Depends(get_provider_registry),
+) -> list[ProviderStatusResponse]:
+    reports = registry.health_report()
+    return [
+        ProviderStatusResponse(
+            provider=item.provider,
+            configured=item.configured,
+            healthy=item.healthy,
+            status=item.status,
+            latency_ms=item.latency_ms,
+            message=item.message,
+            checked_at=item.checked_at,
+            capabilities=ProviderCapabilityResponse(
+                name=item.capabilities.name,
+                display_name=item.capabilities.display_name,
+                exchanges=list(item.capabilities.exchanges),
+                supports_daily=item.capabilities.supports_daily,
+                supports_intraday=item.capabilities.supports_intraday,
+                supported_timeframes=list(item.capabilities.supported_timeframes),
+                supports_corporate_actions=item.capabilities.supports_corporate_actions,
+                pricing_summary=item.capabilities.pricing_summary,
+                rate_limit_summary=item.capabilities.rate_limit_summary,
+                historical_coverage_summary=item.capabilities.historical_coverage_summary,
+                requires_credentials=item.capabilities.requires_credentials,
+                license_notes=item.capabilities.license_notes,
+            ),
+        )
+        for item in reports
+    ]
+
+
+@router.post("/ingest-historical", response_model=HistoricalIngestResponse)
+def ingest_historical_market_data(
+    payload: HistoricalIngestRequest,
+    session: Session = Depends(get_db_session),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    registry: ProviderRegistry = Depends(get_provider_registry),
+) -> HistoricalIngestResponse:
+    clean_sym, clean_exch = normalize_exchange_symbol(payload.symbol, payload.exchange)
+    fetch_req = HistoricalFetchRequest(
+        symbol=clean_sym,
+        exchange=clean_exch,
+        timeframe=payload.timeframe,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        provider_symbol=payload.provider_symbol,
+        provider_token=payload.provider_token,
+        csv_path=payload.csv_path,
+        corporate_actions_path=payload.corporate_actions_path,
+        isin=payload.isin,
+        sector=payload.sector,
+    )
+    summary = ingest_from_provider(
+        session,
+        registry=registry,
+        provider_name=payload.provider,
+        request=fetch_req,
+        allow_missing_sessions=payload.allow_missing_sessions,
+        log_session_factory=session_factory,
+    )
+    return HistoricalIngestResponse(
+        provider=summary.provider,
+        provenance=summary.provenance,
+        status=summary.status,
+        instrument=InstrumentResponse.model_validate(summary.instrument),
+        mapping=(
+            InstrumentMappingResponse.model_validate(summary.mapping)
+            if summary.mapping is not None
+            else None
+        ),
+        candles_fetched=summary.candles_fetched,
+        candles_inserted=summary.candles_inserted,
+        candles_skipped_duplicate=summary.candles_skipped_duplicate,
+        total_candles=summary.total_candles,
+        corporate_actions_inserted=summary.corporate_actions_inserted,
+        missing_sessions=summary.missing_sessions,
+        warnings=summary.warnings,
+        log_id=summary.log_id,
+    )
+
+
+@router.get("/ingestion-logs", response_model=list[IngestionLogResponse])
+def get_market_data_ingestion_logs(
+    provider: str | None = Query(default=None),
+    symbol: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=500),
+    session: Session = Depends(get_db_session),
+) -> list[IngestionLogResponse]:
+    rows = list_ingestion_logs(session, provider=provider, symbol=symbol, limit=limit)
+    return [IngestionLogResponse.model_validate(row) for row in rows]
 
 
 @router.post("/scan", response_model=list[InstrumentScanResponse])

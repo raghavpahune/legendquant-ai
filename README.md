@@ -6,12 +6,16 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
 
 ---
 
-## Current Repository Status (Phase 4C)
+## Current Repository Status (Phase 4D)
 
 - **Implemented & Verified:**
   - Decimal financial math (`backend/app/core/money.py`) rejecting binary floats, `NaN`, `Infinity`, and negative prices/fees.
-  - Multi-secret & DB-credential log redaction (`backend/app/core/logging.py`) and fail-closed `API_TOKEN` config check (`backend/app/core/config.py`).
-  - Market-data OHLC, `Asia/Kolkata` timezone-normalized timestamp, and exchange-holiday-aware series validation (`backend/app/market_data/quality.py`, `sample.py`).
+  - Multi-secret & DB-credential log redaction (`backend/app/core/logging.py`) across `API_TOKEN`, `DATABASE_URL`, and broker credentials, plus fail-closed `API_TOKEN` config check (`backend/app/core/config.py`).
+  - NSE/BSE Market-Data Provider Infrastructure (`backend/app/market_data/calendar.py`, `providers.py`, `docs/MARKET_DATA_PROVIDERS.md`):
+    - OHLCV/timestamp quality validation (`quality.py`), frozen synthetic sample loader (`sample.py`), exchange calendar (`calendar.py`), `Asia/Kolkata` timestamp normalization, NSE/BSE symbol normalization, and holiday-aware session validation.
+    - `LicensedCsvMarketDataProvider` (local historical & Bhavcopy CSV import with path-traversal protection and `sample_file` isolation) and deterministic `MockMarketDataProvider`.
+    - Resilient rate-limited broker adapters (`KiteConnectProvider`, `UpstoxProvider` v3, `AngelOneSmartApiProvider`) failing closed when credentials are omitted.
+    - Persistent instrument symbol mappings, corporate actions, and provider ingestion audit logs (`0003_phase4d_market_data_providers`).
   - Causal Strategy Framework (`backend/app/strategies/framework.py`, `registry.py`), extended `Decimal` indicators & Mansfield RS (`indicators.py`), experimental `sample_sma_volume` baseline (`sample_sma.py`), and three implemented research strategies:
     - `minervini`: Mark Minervini Trend Template (`backend/app/strategies/legends/minervini.py`)
     - `oneil`: William O'Neil CAN SLIM (`backend/app/strategies/legends/oneil.py`)
@@ -25,7 +29,8 @@ A paper-trading research and simulation platform built around exact `Decimal` fi
   - React + Vite + TypeScript frontend (`frontend/`) with all 11 working views connected to FastAPI endpoints and full step-by-step paper trading workflow.
   - Automated backend `pytest` suite (`backend/tests/`), frontend Vitest suite (`frontend/src/test/`), and Chrome Playwright E2E workflow (`frontend/e2e/test_browser_workflow.py`).
 - **Planned for Future Phases (Not Yet Implemented):**
-  - Broker market-data clients (`KiteConnectProvider`, `UpstoxProvider`) & remaining 16 strategy research modules in `strategies/legends/`
+  - Multi-stock portfolio scanner & advanced walk-forward backtester (Phases 4E–4G)
+  - Remaining 16 strategy research modules in `strategies/legends/`
   - Machine-learning / reinforcement-learning workflows
   - Live trading remains strictly disabled (`live_order_routing_enabled() == False`, `is_paper = 1`).
 
@@ -115,6 +120,7 @@ For schema, migration, transaction, and strategy documentation see:
 - [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md)
 - [`docs/DATABASE_MIGRATIONS.md`](docs/DATABASE_MIGRATIONS.md)
 - [`docs/PERSISTENCE_ARCHITECTURE.md`](docs/PERSISTENCE_ARCHITECTURE.md)
+- [`docs/MARKET_DATA_PROVIDERS.md`](docs/MARKET_DATA_PROVIDERS.md)
 - [`docs/STRATEGY_FRAMEWORK.md`](docs/STRATEGY_FRAMEWORK.md)
 - [`docs/strategies/MINERVINI_TREND_TEMPLATE.md`](docs/strategies/MINERVINI_TREND_TEMPLATE.md)
 - [`docs/strategies/ONEIL_CAN_SLIM.md`](docs/strategies/ONEIL_CAN_SLIM.md)

@@ -26,8 +26,14 @@ from app.api.routers import (
 )
 from app.api.security import SecurityAndRateLimitMiddleware, SlidingWindowRateLimiter
 from app.core.config import Settings, get_settings
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, redact_text
 from app.database.session import create_schema, make_engine, make_session_factory
+from app.market_data.providers import (
+    MarketDataProviderError,
+    ProviderNotConfiguredError,
+    ProviderRateLimitError,
+    build_provider_registry,
+)
 from app.services.exceptions import (
     DemoAccountProtectionError,
     DuplicateOrderError,
@@ -49,7 +55,11 @@ def create_app(
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     db_url = resolved_settings.resolved_database_url()
-    configure_logging(api_token=resolved_settings.api_token, database_url=db_url)
+    configure_logging(
+        api_token=resolved_settings.api_token,
+        database_url=db_url,
+        extra_secrets=resolved_settings.sensitive_secrets(),
+    )
 
     owns_engine = engine is None
     db_engine = engine
@@ -86,6 +96,7 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.engine = db_engine
     app.state.session_factory = session_factory
+    app.state.provider_registry = build_provider_registry(resolved_settings)
 
     cors_origins = resolved_settings.resolved_cors_origins()
     if cors_origins:
@@ -99,6 +110,32 @@ def create_app(
 
     limiter = SlidingWindowRateLimiter(resolved_settings.rate_limit_per_minute)
     app.add_middleware(SecurityAndRateLimitMiddleware, limiter=limiter)
+
+    def _safe_error_detail(exc: Exception) -> str:
+        secrets = list(resolved_settings.sensitive_secrets())
+        if resolved_settings.api_token:
+            secrets.append(resolved_settings.api_token)
+        return redact_text(str(exc), secrets)
+
+    @app.exception_handler(ProviderNotConfiguredError)
+    async def _handle_provider_unconfigured(
+        _request: Request, exc: ProviderNotConfiguredError
+    ):
+        return JSONResponse(status_code=503, content={"detail": _safe_error_detail(exc)})
+
+    @app.exception_handler(ProviderRateLimitError)
+    async def _handle_provider_rate_limit(
+        _request: Request, exc: ProviderRateLimitError
+    ):
+        return JSONResponse(
+            status_code=429,
+            content={"detail": _safe_error_detail(exc)},
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
+
+    @app.exception_handler(MarketDataProviderError)
+    async def _handle_provider_error(_request: Request, exc: MarketDataProviderError):
+        return JSONResponse(status_code=502, content={"detail": _safe_error_detail(exc)})
 
     @app.exception_handler(LiveAccountForbiddenError)
     async def _handle_live_forbidden(_request: Request, exc: LiveAccountForbiddenError):

@@ -1,9 +1,7 @@
 """Runtime configuration. Secrets come from the environment, never from source.
 
-Future FastAPI authentication requirement (fail-closed):
-When HTTP endpoints are added in Phase 2, middleware/dependencies MUST call
-`settings.require_api_token()` (or deny all requests when `API_TOKEN` is unset)
-and MUST NOT silently bypass authentication when `api_token` is empty.
+Authentication is fail-closed via `settings.require_api_token()`. Broker
+market-data credentials are optional environment variables and default to empty.
 """
 
 from pathlib import Path
@@ -20,7 +18,16 @@ class Settings(BaseSettings):
     port: int = 8000
     rate_limit_per_minute: int = 300
     sample_csv: str = ""
+    historical_data_dir: str = ""
     cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
+    market_data_timeout_seconds: float = 10.0
+
+    # Optional provider credentials (strictly env/.env supplied, never hardcoded)
+    kite_api_key: str = ""
+    kite_access_token: str = ""
+    upstox_access_token: str = ""
+    angel_api_key: str = ""
+    angel_jwt_token: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(REPO_ROOT / ".env"),
@@ -55,6 +62,23 @@ class Settings(BaseSettings):
         if self.sample_csv.strip():
             return Path(self.sample_csv)
         return REPO_ROOT / "data" / "sample" / "lqdemo_daily.csv"
+
+    def resolved_historical_data_dir(self) -> Path:
+        if self.historical_data_dir.strip():
+            return Path(self.historical_data_dir.strip()).resolve()
+        return (REPO_ROOT / "data" / "historical").resolve()
+
+    def sensitive_secrets(self) -> list[str]:
+        """Collect configured secret strings for log and traceback redaction."""
+        candidates = (
+            self.api_token,
+            self.kite_api_key,
+            self.kite_access_token,
+            self.upstox_access_token,
+            self.angel_api_key,
+            self.angel_jwt_token,
+        )
+        return [val.strip() for val in candidates if val and val.strip()]
 
 
 def get_settings() -> Settings:

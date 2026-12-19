@@ -1,6 +1,6 @@
 # Database Schema (`backend/app/models/tables.py`)
 
-This document describes the active 12-table Phase 2 schema supporting paper-trading persistence in SQLite (default) and PostgreSQL 16.
+This document describes the active 15-table Phase 4D schema supporting paper-trading persistence and NSE/BSE market-data provider metadata in SQLite (default) and PostgreSQL 16 (migration head: `0003_phase4d_market_data_providers`).
 
 ## Financial & Timestamp Type Conventions
 
@@ -15,49 +15,61 @@ This document describes the active 12-table Phase 2 schema supporting paper-trad
 
 1. **`instruments`**
    - Unique: `(symbol, exchange)`
+   - Metadata columns (added non-destructively in `0003`): `sector`, `isin`, `lot_size` (`>= 1` constraint).
    - Provenance check: `provenance IN ('synthetic_sample', 'historical_import', 'broker_feed')` and `is_sample IN (0, 1)`. Synthetic demo instruments must never share rows with real/broker feeds.
-2. **`candles`**
+2. **`instrument_symbol_mappings`** *(Phase 4D)*
+   - FK: `instrument_id -> instruments.id`
+   - Unique: `(instrument_id, provider)` (`uq_mapping_inst_provider`) and `(provider, exchange, provider_symbol)` (`uq_mapping_provider_symbol`).
+   - Maps normalized LegendQuant instruments to broker-specific symbols and numeric tokens (`provider_token`, e.g., Zerodha `instrument_token`, Angel One `symboltoken`, Upstox `instrument_key`).
+3. **`corporate_actions`** *(Phase 4D)*
+   - FK: `instrument_id -> instruments.id`
+   - Unique: `(instrument_id, action_type, ex_date, source)` (`uq_corporate_action_identity`).
+   - Checks: `action_type IN ('dividend', 'split', 'bonus', 'rights', 'merger', 'other')`. Stores Decimal `ratio_numerator`, `ratio_denominator`, and `cash_amount`.
+4. **`market_data_ingestion_logs`** *(Phase 4D)*
+   - Optional FK: `instrument_id -> instruments.id`
+   - Persistent audit trail of every historical ingestion attempt (`status IN ('success', 'partial', 'rejected', 'failed')`, `provenance`, bar counts, `missing_sessions_count`, `invalid_bars_count`, sanitized `error_message`).
+5. **`candles`**
    - FK: `instrument_id -> instruments.id`
    - Unique: `(instrument_id, timeframe, bar_time, source)` (`uq_candle_identity`)
    - Index: `ix_candles_lookup (instrument_id, timeframe, bar_time)`
    - Checks: positive prices, `high >= low`, `volume >= 0` (`BigInteger`).
-3. **`strategy_definitions`**
-   - Unique: `code` (`sample_sma_volume` seeded idempotently).
-4. **`accounts`**
+6. **`strategy_definitions`**
+   - Unique: `code` (`sample_sma_volume`, `minervini`, `oneil`, `weinstein`).
+7. **`accounts`**
    - Unique: `name`
    - Checks: `is_paper = 1` (`ck_accounts_paper_only` enforces paper-only at DB level), `account_type IN ('synthetic_demo', 'user_paper')`, `initial_cash > 0`, `cash >= 0`, `peak_equity >= initial_cash`.
-5. **`risk_limits`**
+8. **`risk_limits`**
    - Unique FK: `account_id -> accounts.id`
    - `updated_at` automatically refreshes via `onupdate` and service updates.
    - Checks: valid fraction ranges, `max_open_positions >= 1`, `max_orders_per_run >= 1`, `kill_switch IN (0, 1)`.
-6. **`signals`**
+9. **`signals`**
    - FKs: `strategy_id -> strategy_definitions.id`, `instrument_id -> instruments.id`
    - Unique: `(strategy_id, instrument_id, timeframe, bar_time)` (`uq_signal_identity`)
    - Checks: `direction IN ('buy', 'sell')`.
-7. **`risk_decisions`**
+10. **`risk_decisions`**
    - FKs: `account_id -> accounts.id`, `signal_id -> signals.id`
    - Checks: `verdict IN ('approved', 'rejected')`, `quantity >= 0`, `potential_loss >= 0`.
-8. **`orders`**
+11. **`orders`**
    - FKs: `account_id`, `instrument_id`, `signal_id`, `risk_decision_id` (nullable for sell exits; enforced non-null for buys via `ck_orders_buy_requires_risk_decision`).
    - Includes `strategy_code`, `timeframe`, `signal_time`, `limit_price`, `stop_price`, `idempotency_key`.
    - Unique: `(account_id, idempotency_key)` (`uq_order_account_idempotency`).
    - Checks: valid `side`, `order_type`, `status`, `requested_quantity > 0`, `0 <= filled_quantity <= requested_quantity`.
-9. **`executions`**
+12. **`executions`**
    - FK: `order_id -> orders.id`
    - Checks: `quantity > 0`, `price > 0`, `fees >= 0`, `slippage >= 0`.
-10. **`positions`**
+13. **`positions`**
     - FKs: `account_id`, `instrument_id`, `entry_order_id -> orders.id`, `exit_order_id -> orders.id`.
     - Indexes: `ix_positions_account_status`, partial unique index `uq_positions_open_account_instrument_strategy` (`WHERE status = 'open'`).
     - Checks: valid `side` & `status`, state consistency (`open` requires `quantity > 0 AND closed_at IS NULL`; `closed` requires `quantity = 0 AND closed_at IS NOT NULL`).
-11. **`journal_entries`**
+14. **`journal_entries`**
     - FKs: `account_id`, `position_id`, `entry_order_id`, `exit_order_id`.
     - Unique: `(account_id, strategy_code, symbol, signal_time, exit_time)` (`uq_journal_signal`) — isolates accounts and preserves partial-exit tranches.
     - Checks: `quantity > 0`, `fees >= 0`, `slippage >= 0`.
-12. **`audit_logs`**
+15. **`audit_logs`**
     - Optional FK: `account_id -> accounts.id`. Preserved even on synthetic demo account resets.
 
 ---
 
 ## Planned Future Entities (Not Created Yet)
 
-Users/auth tables, broker token vaults, live feeds, historical backtest batches, ML experiment tracking (`mlruns`), and news sentiment tables remain deferred until their respective implementation phases.
+Users/auth tables, watchlists, advanced portfolio backtest batches, ML experiment tracking (`mlruns`), and news sentiment tables remain deferred until their respective implementation phases.

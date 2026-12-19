@@ -8,10 +8,24 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.api.security import verify_bearer_token
 from app.core.config import Settings
 from app.database.session import session_scope
+from app.market_data.providers import ProviderRegistry, build_provider_registry
 
 
 def get_app_settings(request: Request) -> Settings:
     return request.app.state.settings
+
+
+def get_provider_registry(request: Request) -> ProviderRegistry:
+    registry = getattr(request.app.state, "provider_registry", None)
+    if registry is None:
+        settings = getattr(request.app.state, "settings", None)
+        if settings is None:
+            from app.core.config import get_settings
+
+            settings = get_settings()
+        registry = build_provider_registry(settings)
+        request.app.state.provider_registry = registry
+    return registry
 
 
 def get_session_factory(request: Request) -> sessionmaker[Session]:

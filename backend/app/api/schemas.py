@@ -1,6 +1,6 @@
 """Pydantic v2 request and response schemas for the Paper-Trading API."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -94,6 +94,9 @@ class InstrumentCreateRequest(StrictModel):
     currency: str = Field(default="INR", min_length=1, max_length=8)
     is_sample: bool = True
     provenance: Literal["synthetic_sample", "historical_import", "broker_feed"] = "synthetic_sample"
+    sector: str | None = Field(default=None, max_length=100)
+    isin: str | None = Field(default=None, max_length=20)
+    lot_size: int = Field(default=1, ge=1)
 
 
 class InstrumentResponse(OrmResponse):
@@ -104,6 +107,116 @@ class InstrumentResponse(OrmResponse):
     currency: str
     is_sample: int
     provenance: str
+    sector: str | None = None
+    isin: str | None = None
+    lot_size: int = 1
+    created_at: datetime
+
+
+class InstrumentMappingCreateRequest(StrictModel):
+    provider: Literal["historical_csv", "kite_connect", "upstox", "angel_one", "mock"]
+    exchange: str = Field(min_length=1, max_length=16)
+    provider_symbol: str = Field(min_length=1, max_length=64)
+    provider_token: str | None = Field(default=None, max_length=64)
+
+
+class InstrumentMappingResponse(OrmResponse):
+    id: str
+    instrument_id: str
+    provider: str
+    exchange: str
+    provider_symbol: str
+    provider_token: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CorporateActionResponse(OrmResponse):
+    id: str
+    instrument_id: str
+    action_type: str
+    ex_date: date
+    ratio_numerator: Decimal | None
+    ratio_denominator: Decimal | None
+    cash_amount: Decimal | None
+    source: str
+    notes: str
+    created_at: datetime
+
+
+class ProviderCapabilityResponse(BaseModel):
+    name: str
+    display_name: str
+    exchanges: list[str]
+    supports_daily: bool
+    supports_intraday: bool
+    supported_timeframes: list[str]
+    supports_corporate_actions: bool
+    pricing_summary: str
+    rate_limit_summary: str
+    historical_coverage_summary: str
+    requires_credentials: bool
+    license_notes: str
+
+
+class ProviderStatusResponse(BaseModel):
+    provider: str
+    configured: bool
+    healthy: bool
+    status: str
+    latency_ms: int | None
+    message: str
+    checked_at: str
+    capabilities: ProviderCapabilityResponse
+
+
+class HistoricalIngestRequest(StrictModel):
+    provider: Literal["historical_csv", "kite_connect", "upstox", "angel_one", "mock"]
+    symbol: str = Field(min_length=1, max_length=48)
+    exchange: str | None = Field(default=None, max_length=16)
+    timeframe: str = Field(default="1d", min_length=1, max_length=8)
+    start_date: date | None = None
+    end_date: date | None = None
+    provider_symbol: str | None = Field(default=None, max_length=64)
+    provider_token: str | None = Field(default=None, max_length=64)
+    csv_path: str | None = Field(default=None, max_length=260)
+    corporate_actions_path: str | None = Field(default=None, max_length=260)
+    isin: str | None = Field(default=None, max_length=20)
+    sector: str | None = Field(default=None, max_length=100)
+    allow_missing_sessions: bool = False
+
+
+class HistoricalIngestResponse(BaseModel):
+    provider: str
+    provenance: str
+    status: str
+    instrument: InstrumentResponse
+    mapping: InstrumentMappingResponse | None
+    candles_fetched: int
+    candles_inserted: int
+    candles_skipped_duplicate: int
+    total_candles: int
+    corporate_actions_inserted: int
+    missing_sessions: list[str]
+    warnings: list[str]
+    log_id: str
+
+
+class IngestionLogResponse(OrmResponse):
+    id: str
+    provider: str
+    instrument_id: str | None
+    symbol: str
+    exchange: str
+    timeframe: str
+    provenance: str
+    status: str
+    bars_fetched: int
+    bars_inserted: int
+    bars_skipped_duplicate: int
+    missing_sessions_count: int
+    invalid_bars_count: int
+    error_message: str
     created_at: datetime
 
 

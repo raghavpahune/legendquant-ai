@@ -6,13 +6,14 @@ UTC timestamps in SQLite). Planned Phase 3+ entities (users, backtests, live fee
 ML runs) are documented in docs/DATABASE_SCHEMA.md and are not created prematurely.
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -78,6 +79,7 @@ class Instrument(Base):
     __table_args__ = (
         UniqueConstraint("symbol", "exchange", name="uq_instrument_symbol_exchange"),
         CheckConstraint("is_sample IN (0, 1)", name="ck_instruments_is_sample"),
+        CheckConstraint("lot_size >= 1", name="ck_instruments_lot_size_pos"),
         CheckConstraint(
             "provenance IN ('synthetic_sample', 'historical_import', 'broker_feed')",
             name="ck_instruments_provenance",
@@ -91,6 +93,91 @@ class Instrument(Base):
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
     is_sample: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     provenance: Mapped[str] = mapped_column(String(32), nullable=False, default="synthetic_sample")
+    sector: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    isin: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    lot_size: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class InstrumentSymbolMapping(Base):
+    __tablename__ = "instrument_symbol_mappings"
+    __table_args__ = (
+        UniqueConstraint("instrument_id", "provider", name="uq_mapping_inst_provider"),
+        UniqueConstraint("provider", "exchange", "provider_symbol", name="uq_mapping_provider_symbol"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider_symbol: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class CorporateAction(Base):
+    __tablename__ = "corporate_actions"
+    __table_args__ = (
+        UniqueConstraint(
+            "instrument_id",
+            "action_type",
+            "ex_date",
+            "source",
+            name="uq_corporate_action_identity",
+        ),
+        CheckConstraint(
+            "action_type IN ('dividend', 'split', 'bonus', 'rights', 'merger', 'other')",
+            name="ck_corporate_actions_type",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False, index=True)
+    action_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    ex_date: Mapped[date] = mapped_column(Date, nullable=False)
+    ratio_numerator: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    ratio_denominator: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
+    cash_amount: Mapped[Decimal | None] = mapped_column(MONEY_NUMERIC, nullable=True)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class MarketDataIngestionLog(Base):
+    __tablename__ = "market_data_ingestion_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "provenance IN ('synthetic_sample', 'historical_import', 'broker_feed')",
+            name="ck_ingestion_logs_provenance",
+        ),
+        CheckConstraint(
+            "status IN ('success', 'partial', 'rejected', 'failed')",
+            name="ck_ingestion_logs_status",
+        ),
+        CheckConstraint("bars_fetched >= 0", name="ck_ingestion_logs_fetched_nonneg"),
+        CheckConstraint("bars_inserted >= 0", name="ck_ingestion_logs_inserted_nonneg"),
+        CheckConstraint("bars_skipped_duplicate >= 0", name="ck_ingestion_logs_dup_nonneg"),
+        CheckConstraint("missing_sessions_count >= 0", name="ck_ingestion_logs_miss_nonneg"),
+        CheckConstraint("invalid_bars_count >= 0", name="ck_ingestion_logs_inv_nonneg"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    instrument_id: Mapped[str | None] = mapped_column(ForeignKey("instruments.id"), nullable=True, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False)
+    provenance: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    bars_fetched: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bars_inserted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bars_skipped_duplicate: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    missing_sessions_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    invalid_bars_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
 

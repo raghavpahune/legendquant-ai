@@ -8,8 +8,14 @@ from urllib.parse import unquote, urlsplit
 
 SENSITIVE_ENV_VARS = (
     "API_TOKEN",
+    "KITE_API_KEY",
     "KITE_API_SECRET",
+    "KITE_ACCESS_TOKEN",
     "UPSTOX_API_SECRET",
+    "UPSTOX_ACCESS_TOKEN",
+    "ANGEL_API_KEY",
+    "ANGEL_API_SECRET",
+    "ANGEL_JWT_TOKEN",
     "BROKER_API_SECRET",
     "SECRET_KEY",
 )

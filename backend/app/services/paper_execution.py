@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.money import fee_cash, money, price, to_decimal
 from app.execution.costs import DEMO_V1, CostSchedule
 from app.execution.live_disabled import live_order_routing_enabled
+from app.market_data.calendar import KNOWN_NSE_BSE_HOLIDAYS
 from app.market_data.quality import parse_timestamp, series_issues
 from app.models.tables import (
     Account,
@@ -110,7 +111,7 @@ def scan_instruments(
             )
             continue
 
-        issues = series_issues(bars)
+        issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe)
         closes = [b.close for b in bars[-PERIOD:]]
         vols = [Decimal(b.volume) for b in bars[-PERIOD:]]
         sma_val = simple_moving_average(closes, PERIOD)
@@ -138,6 +139,20 @@ def scan_instruments(
     return results
 
 
+def _series_issues_for_instrument(
+    inst: Instrument,
+    bars: list,
+    *,
+    timeframe: str = "1d",
+) -> list[str]:
+    holidays = KNOWN_NSE_BSE_HOLIDAYS if inst.exchange in {"NSE", "BSE"} else None
+    return series_issues(
+        bars,
+        holidays=holidays,
+        check_missing_sessions=(timeframe == "1d"),
+    )
+
+
 def _resolve_benchmark_bars(
     session: Session,
     *,
@@ -150,7 +165,7 @@ def _resolve_benchmark_bars(
     if bench is None:
         raise LookupError(f"Benchmark instrument not found: {benchmark_instrument_id}")
     bench_bars = load_candles_as_bars(session, instrument=bench, timeframe=timeframe)
-    bench_issues = series_issues(bench_bars)
+    bench_issues = _series_issues_for_instrument(bench, bench_bars, timeframe=timeframe)
     if bench_issues:
         raise ValueError(f"Invalid benchmark market-data series: {'; '.join(bench_issues)}")
     return bench_bars
@@ -261,7 +276,7 @@ def generate_signals_for_instrument(
         raise LookupError(f"Instrument not found: {instrument_id}")
 
     bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
-    issues = series_issues(bars)
+    issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe)
     if issues:
         raise ValueError(f"Cannot generate signals on invalid series: {'; '.join(issues)}")
 
@@ -359,7 +374,7 @@ def evaluate_entry_risk_for_account(
         sig_time_str = sig_row.bar_time.astimezone(timezone.utc).isoformat()
 
     bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
-    data_issues = series_issues(bars)
+    data_issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe)
     data_ok = not data_issues
 
     resolved_close: Decimal

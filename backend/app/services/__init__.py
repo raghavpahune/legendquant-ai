@@ -20,9 +20,21 @@ from app.services.exceptions import (
     ProvenanceMismatchError,
 )
 from app.services.executions import record_execution
-from app.services.instruments import get_or_create_instrument
+from app.services.instruments import (
+    get_or_create_instrument,
+    list_instrument_mappings,
+    register_instrument_mapping,
+)
 from app.services.journal import list_journal_entries, record_journal_entry
-from app.services.market_data import ingest_bars, load_candles_as_bars
+from app.services.market_data import (
+    ProviderIngestionSummary,
+    ingest_bars,
+    ingest_from_provider,
+    list_corporate_actions,
+    list_ingestion_logs,
+    load_candles_as_bars,
+    record_corporate_actions,
+)
 from app.services.orders import create_order, update_order_status
 from app.services.paper_execution import (
     InstrumentScanItem,
@@ -67,6 +79,7 @@ __all__ = [
     "PaperRunSummary",
     "PersistenceError",
     "PortfolioSummary",
+    "ProviderIngestionSummary",
     "ProvenanceMismatchError",
     "close_open_position",
     "close_or_reduce_position",
@@ -89,15 +102,21 @@ __all__ = [
     "get_or_create_strategy",
     "get_portfolio_summary",
     "ingest_bars",
+    "ingest_from_provider",
     "list_audit_logs",
+    "list_corporate_actions",
+    "list_ingestion_logs",
+    "list_instrument_mappings",
     "list_journal_entries",
     "load_candles_as_bars",
     "open_position",
     "record_audit",
+    "record_corporate_actions",
     "record_execution",
     "record_journal_entry",
     "record_risk_decision",
     "record_signal",
+    "register_instrument_mapping",
     "reset_demo_account",
     "run_paper_trading_workflow",
     "scan_instruments",
