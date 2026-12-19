@@ -8,6 +8,14 @@ from app.strategies.legends.minervini import (
     STRATEGY_CODE as MINERVINI_CODE,
     MinerviniTrendTemplateStrategy,
 )
+from app.strategies.legends.oneil import (
+    ONeilCanSlimStrategy,
+    STRATEGY_CODE as ONEIL_CODE,
+)
+from app.strategies.legends.weinstein import (
+    STRATEGY_CODE as WEINSTEIN_CODE,
+    WeinsteinStageAnalysisStrategy,
+)
 from app.strategies.sample_sma import PERIOD, STRATEGY_CODE, STRATEGY_NAME
 
 
@@ -72,6 +80,28 @@ def ensure_strategy_for_code(session: Session, strategy_code: str) -> StrategyDe
             status="implemented",
             summary=meta.published_methodology,
         )
+    if key == ONEIL_CODE:
+        meta = ONeilCanSlimStrategy().metadata
+        return get_or_create_strategy(
+            session,
+            code=meta.code,
+            name=meta.name,
+            category="canslim_growth",
+            origin="william_oneil",
+            status="implemented",
+            summary=meta.published_methodology,
+        )
+    if key == WEINSTEIN_CODE:
+        meta = WeinsteinStageAnalysisStrategy().metadata
+        return get_or_create_strategy(
+            session,
+            code=meta.code,
+            name=meta.name,
+            category="stage_analysis",
+            origin="stan_weinstein",
+            status="implemented",
+            summary=meta.published_methodology,
+        )
     raise ValueError(f"Strategy '{strategy_code}' is not implemented.")
 
 
@@ -80,4 +110,6 @@ def seed_available_strategies(session: Session) -> list[StrategyDefinition]:
     return [
         ensure_strategy_for_code(session, STRATEGY_CODE),
         ensure_strategy_for_code(session, MINERVINI_CODE),
+        ensure_strategy_for_code(session, ONEIL_CODE),
+        ensure_strategy_for_code(session, WEINSTEIN_CODE),
     ]

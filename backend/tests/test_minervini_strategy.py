@@ -389,7 +389,7 @@ def test_minervini_api_seed_evaluate_signal_and_paper_risk_integration(tmp_path:
         seed_resp = client.post("/api/v1/strategies/seed-implemented", headers=headers)
         assert seed_resp.status_code == 200
         seeded_codes = {s["code"] for s in seed_resp.json()}
-        assert seeded_codes == {"minervini", "sample_sma_volume"}
+        assert seeded_codes == {"minervini", "oneil", "weinstein", "sample_sma_volume"}
 
         catalog_resp = client.get("/api/v1/strategies/catalog", headers=headers)
         assert catalog_resp.status_code == 200

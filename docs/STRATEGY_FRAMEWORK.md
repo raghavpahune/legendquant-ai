@@ -30,4 +30,6 @@ Supported signal outputs (`SignalAction`):
 
 - `sample_sma_volume`: `experimental` (internal fixture rule)
 - `minervini`: `IMPLEMENTED` (`research_implemented` — SEPA Trend Template)
-- Remaining 18 modules in `backend/app/strategies/legends/__init__.py`: `NOT_IMPLEMENTED` (raise `NotImplementedError`)
+- `oneil`: `IMPLEMENTED` (`research_implemented` — CAN SLIM Growth Leader)
+- `weinstein`: `IMPLEMENTED` (`research_implemented` — 4-Stage Analysis + Mansfield RS)
+- Remaining 16 modules in `backend/app/strategies/legends/__init__.py`: `NOT_IMPLEMENTED` (raise `NotImplementedError`)

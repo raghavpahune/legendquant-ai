@@ -205,12 +205,37 @@ class StrategyCatalogItemResponse(BaseModel):
     live_trading_enabled: bool
 
 
+class FundamentalSnapshotRequest(StrictModel):
+    quarterly_eps_growth: Decimal | None = None
+    annual_eps_growth: Decimal | None = None
+    quarterly_sales_growth: Decimal | None = None
+    institutional_holders_count: int | None = Field(default=None, ge=0)
+    institutional_ownership_pct: Decimal | None = Field(
+        default=None, ge=Decimal("0"), le=Decimal("100")
+    )
+    institutional_holders_change: int | None = None
+    reported_at: str | None = None
+
+    @field_validator(
+        "quarterly_eps_growth",
+        "annual_eps_growth",
+        "quarterly_sales_growth",
+        "institutional_ownership_pct",
+    )
+    @classmethod
+    def _finite_decimal(cls, v: Decimal | None) -> Decimal | None:
+        return _ensure_finite_decimal(v) if v is not None else None
+
+
 class StrategyEvaluateRequest(StrictModel):
     instrument_id: str = Field(min_length=1)
     strategy_code: str = Field(default="minervini", min_length=1, max_length=64)
     timeframe: str = Field(default="1d", min_length=1, max_length=8)
     benchmark_instrument_id: str | None = None
+    fundamentals: FundamentalSnapshotRequest | None = None
     require_relative_strength: bool = True
+    require_fundamental_data: bool = True
+    require_market_direction: bool = True
     enable_vcp_filter: bool = False
     enable_breakout_filter: bool = False
 
@@ -241,7 +266,10 @@ class SignalGenerateRequest(StrictModel):
     strategy_code: str = Field(default="sample_sma_volume", min_length=1, max_length=64)
     timeframe: str = Field(default="1d", min_length=1, max_length=8)
     benchmark_instrument_id: str | None = None
+    fundamentals: FundamentalSnapshotRequest | None = None
     require_relative_strength: bool = True
+    require_fundamental_data: bool = True
+    require_market_direction: bool = True
     enable_vcp_filter: bool = False
     enable_breakout_filter: bool = False
 

@@ -138,3 +138,73 @@ def highest_high_prior(bars: Sequence[Bar], lookback: int) -> Decimal | None:
         return None
     prior_slice = bars[-(lookback + 1) : -1]
     return max(to_decimal(bar.high, name="high") for bar in prior_slice)
+
+
+def lowest_low_prior(bars: Sequence[Bar], lookback: int) -> Decimal | None:
+    """Return the lowest `bar.low` across the `lookback` bars strictly before `bars[-1]`."""
+    if lookback <= 0 or len(bars) < lookback + 1:
+        return None
+    prior_slice = bars[-(lookback + 1) : -1]
+    return min(to_decimal(bar.low, name="low") for bar in prior_slice)
+
+
+def mansfield_relative_strength(
+    asset_bars: Sequence[Bar],
+    benchmark_bars: Sequence[Bar],
+    *,
+    period: int = 252,
+) -> tuple[Decimal | None, Decimal | None]:
+    """Compute Weinstein Mansfield Relative Strength over `period` aligned closes.
+
+    Returns `(mansfield_rs_pct, latest_rs_ratio)` where:
+    - `rs_ratio = asset_close / benchmark_close`
+    - `mansfield_rs_pct = ((rs_ratio[-1] / SMA(rs_ratio, period)) - 1) * 100`
+    Aligns bars by date/UTC instant when possible, falling back to chronological
+    alignment only when both series have >= `period` bars and exact timestamp match
+    produces >= `period` overlapping bars.
+    """
+    if period <= 0 or len(asset_bars) < period or len(benchmark_bars) < period:
+        return None, None
+
+    from datetime import timezone
+    from app.market_data.quality import parse_timestamp
+
+    bench_by_utc = {}
+    for b in benchmark_bars:
+        dt = parse_timestamp(b.bar_time).astimezone(timezone.utc)
+        bench_by_utc[dt] = to_decimal(b.close, name="bench_close")
+
+    ratios: list[Decimal] = []
+    for a in asset_bars:
+        dt = parse_timestamp(a.bar_time).astimezone(timezone.utc)
+        b_close = bench_by_utc.get(dt)
+        if b_close is not None and b_close > Decimal("0"):
+            a_close = to_decimal(a.close, name="asset_close")
+            if a_close > Decimal("0"):
+                ratios.append(a_close / b_close)
+
+    if len(ratios) < period:
+        # Fallback to trailing date-day match if timestamps share IST/UTC day with different hh:mm
+        bench_by_day = {}
+        for b in benchmark_bars:
+            day = parse_timestamp(b.bar_time).date()
+            bench_by_day[day] = to_decimal(b.close, name="bench_close")
+        ratios = []
+        for a in asset_bars:
+            day = parse_timestamp(a.bar_time).date()
+            b_close = bench_by_day.get(day)
+            if b_close is not None and b_close > Decimal("0"):
+                a_close = to_decimal(a.close, name="asset_close")
+                if a_close > Decimal("0"):
+                    ratios.append(a_close / b_close)
+
+    if len(ratios) < period:
+        return None, None
+
+    window = ratios[-period:]
+    ma = sum(window, Decimal("0")) / Decimal(period)
+    if ma <= Decimal("0"):
+        return None, None
+    latest_ratio = window[-1]
+    mrs = ((latest_ratio / ma) - Decimal("1")) * Decimal("100")
+    return mrs.quantize(Decimal("0.01")), latest_ratio.quantize(Decimal("0.0001"))

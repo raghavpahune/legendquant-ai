@@ -6,12 +6,14 @@ All remaining modules stay NOT_IMPLEMENTED and produce no signals or orders.
 
 from app.strategies.framework import StrategyEvaluationInput, StrategySignalResult
 from app.strategies.legends.minervini import MinerviniTrendTemplateStrategy
+from app.strategies.legends.oneil import ONeilCanSlimStrategy
+from app.strategies.legends.weinstein import WeinsteinStageAnalysisStrategy
 
 LEGEND_STATUS = {
     "minervini": "IMPLEMENTED",
-    "oneil": "NOT_IMPLEMENTED",
+    "oneil": "IMPLEMENTED",
     "ryan": "NOT_IMPLEMENTED",
-    "weinstein": "NOT_IMPLEMENTED",
+    "weinstein": "IMPLEMENTED",
     "seykota": "NOT_IMPLEMENTED",
     "simons": "NOT_IMPLEMENTED",
     "tudor_jones": "NOT_IMPLEMENTED",
@@ -42,4 +44,8 @@ def run_legend(
         raise ValueError(f"eval_input is required to run implemented module '{key}'.")
     if key == "minervini":
         return MinerviniTrendTemplateStrategy().evaluate(eval_input)
+    if key == "oneil":
+        return ONeilCanSlimStrategy().evaluate(eval_input)
+    if key == "weinstein":
+        return WeinsteinStageAnalysisStrategy().evaluate(eval_input)
     raise NotImplementedError(f"{key} dispatcher is not configured.")

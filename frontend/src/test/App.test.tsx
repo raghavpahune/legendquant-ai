@@ -52,7 +52,10 @@ function createStubClient(): LegendQuantClient {
     },
   ]);
   vi.spyOn(client, 'listLegends').mockResolvedValue([
-    { code: 'minervini', status: 'NOT_IMPLEMENTED' },
+    { code: 'minervini', status: 'IMPLEMENTED' },
+    { code: 'oneil', status: 'IMPLEMENTED' },
+    { code: 'weinstein', status: 'IMPLEMENTED' },
+    { code: 'buffett', status: 'NOT_IMPLEMENTED' },
   ]);
   vi.spyOn(client, 'listSignals').mockResolvedValue([]);
   vi.spyOn(client, 'listCandles').mockResolvedValue([]);
@@ -122,6 +125,10 @@ describe('App Navigation and Safety Badges', () => {
     for (const [label, headingRegex] of navChecks) {
       fireEvent.click(screen.getByRole('button', { name: label }));
       expect(screen.getByRole('heading', { name: headingRegex })).toBeInTheDocument();
+      if (label === 'Strategy Library') {
+        expect(screen.getAllByText('IMPLEMENTED')).toHaveLength(3);
+        expect(screen.getByText('NOT_IMPLEMENTED')).toBeInTheDocument();
+      }
     }
   });
 

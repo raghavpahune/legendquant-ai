@@ -28,7 +28,7 @@ export function StrategyLibraryPage({
           disabled={busy}
           onClick={() => void onSeedSampleStrategy()}
         >
-          Seed Sample Strategy
+          Seed Implemented Strategies
         </button>
       </div>
 

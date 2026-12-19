@@ -20,6 +20,7 @@ from app.services import (
     evaluate_strategy_for_instrument,
     seed_available_strategies,
 )
+from app.strategies.framework import FundamentalSnapshot
 from app.strategies.legends import LEGEND_STATUS
 from app.strategies.registry import list_strategy_metadata
 
@@ -85,13 +86,21 @@ def evaluate_strategy_endpoint(
     payload: StrategyEvaluateRequest,
     session: Session = Depends(get_db_session),
 ) -> StrategyEvaluateResponse:
+    fund = (
+        FundamentalSnapshot(**payload.fundamentals.model_dump())
+        if payload.fundamentals is not None
+        else None
+    )
     res = evaluate_strategy_for_instrument(
         session,
         instrument_id=payload.instrument_id,
         strategy_code=payload.strategy_code,
         timeframe=payload.timeframe,
         benchmark_instrument_id=payload.benchmark_instrument_id,
+        fundamentals=fund,
         require_relative_strength=payload.require_relative_strength,
+        require_fundamental_data=payload.require_fundamental_data,
+        require_market_direction=payload.require_market_direction,
         enable_vcp_filter=payload.enable_vcp_filter,
         enable_breakout_filter=payload.enable_breakout_filter,
     )

@@ -350,9 +350,9 @@ export function App({
           busy={busy}
           onSeedSampleStrategy={async () => {
             await runAction(async () => {
-              await client.seedSampleStrategy();
+              await client.seedImplementedStrategies();
               setStrategies(await client.listStrategies());
-            }, 'Seeded sample_sma_volume strategy.');
+            }, 'Seeded implemented strategy definitions.');
           }}
         />
       )}

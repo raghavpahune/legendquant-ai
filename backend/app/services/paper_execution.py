@@ -34,13 +34,25 @@ from app.services.positions import close_or_reduce_position, get_open_position, 
 from app.services.risk_decisions import record_risk_decision, to_domain_limits
 from app.services.signals import record_signal
 from app.services.strategies import ensure_sample_strategy, ensure_strategy_for_code
-from app.strategies.framework import StrategyEvaluationInput, StrategySignalResult
+from app.strategies.framework import (
+    FundamentalSnapshot,
+    StrategyEvaluationInput,
+    StrategySignalResult,
+)
 from app.strategies.indicators import simple_moving_average
 from app.strategies.legends.minervini import (
     MinerviniParameters,
     STRATEGY_CODE as MINERVINI_CODE,
 )
-from app.strategies.registry import get_strategy
+from app.strategies.legends.oneil import (
+    ONeilParameters,
+    STRATEGY_CODE as ONEIL_CODE,
+)
+from app.strategies.legends.weinstein import (
+    STRATEGY_CODE as WEINSTEIN_CODE,
+    WeinsteinParameters,
+)
+from app.strategies.registry import get_strategy, is_strategy_implemented
 from app.strategies.sample_sma import PERIOD, STRATEGY_CODE, bullish_cross, close_below_average
 
 
@@ -144,6 +156,46 @@ def _resolve_benchmark_bars(
     return bench_bars
 
 
+def _build_strategy_for_code(
+    strategy_code: str,
+    *,
+    timeframe: str,
+    require_relative_strength: bool,
+    require_fundamental_data: bool,
+    require_market_direction: bool,
+    enable_vcp_filter: bool,
+    enable_breakout_filter: bool,
+):
+    key = strategy_code.strip().lower()
+    if key == MINERVINI_CODE:
+        return get_strategy(
+            key,
+            minervini_params=MinerviniParameters(
+                require_relative_strength=require_relative_strength,
+                enable_vcp_filter=enable_vcp_filter,
+                enable_breakout_filter=enable_breakout_filter,
+            ),
+        )
+    if key == ONEIL_CODE:
+        return get_strategy(
+            key,
+            oneil_params=ONeilParameters(
+                require_fundamental_data=require_fundamental_data,
+                require_relative_strength=require_relative_strength,
+                require_market_direction=require_market_direction,
+            ),
+        )
+    if key == WEINSTEIN_CODE:
+        return get_strategy(
+            key,
+            weinstein_params=WeinsteinParameters(
+                bar_interval=timeframe,
+                require_relative_strength=require_relative_strength,
+            ),
+        )
+    return get_strategy(key)
+
+
 def evaluate_strategy_for_instrument(
     session: Session,
     *,
@@ -151,7 +203,10 @@ def evaluate_strategy_for_instrument(
     strategy_code: str = STRATEGY_CODE,
     timeframe: str = "1d",
     benchmark_instrument_id: str | None = None,
+    fundamentals: FundamentalSnapshot | None = None,
     require_relative_strength: bool = True,
+    require_fundamental_data: bool = True,
+    require_market_direction: bool = True,
     enable_vcp_filter: bool = False,
     enable_breakout_filter: bool = False,
 ) -> StrategySignalResult:
@@ -164,20 +219,22 @@ def evaluate_strategy_for_instrument(
     bench_bars = _resolve_benchmark_bars(
         session, benchmark_instrument_id=benchmark_instrument_id, timeframe=timeframe
     )
-    key = strategy_code.strip().lower()
-    if key == MINERVINI_CODE:
-        strat = get_strategy(
-            key,
-            minervini_params=MinerviniParameters(
-                require_relative_strength=require_relative_strength,
-                enable_vcp_filter=enable_vcp_filter,
-                enable_breakout_filter=enable_breakout_filter,
-            ),
+    strat = _build_strategy_for_code(
+        strategy_code,
+        timeframe=timeframe,
+        require_relative_strength=require_relative_strength,
+        require_fundamental_data=require_fundamental_data,
+        require_market_direction=require_market_direction,
+        enable_vcp_filter=enable_vcp_filter,
+        enable_breakout_filter=enable_breakout_filter,
+    )
+    return strat.evaluate(
+        StrategyEvaluationInput(
+            bars=bars,
+            benchmark_bars=bench_bars,
+            fundamentals=fundamentals,
         )
-    else:
-        strat = get_strategy(key)
-
-    return strat.evaluate(StrategyEvaluationInput(bars=bars, benchmark_bars=bench_bars))
+    )
 
 
 def generate_signals_for_instrument(
@@ -187,13 +244,16 @@ def generate_signals_for_instrument(
     strategy_code: str = STRATEGY_CODE,
     timeframe: str = "1d",
     benchmark_instrument_id: str | None = None,
+    fundamentals: FundamentalSnapshot | None = None,
     require_relative_strength: bool = True,
+    require_fundamental_data: bool = True,
+    require_market_direction: bool = True,
     enable_vcp_filter: bool = False,
     enable_breakout_filter: bool = False,
 ) -> list[Signal]:
     """Evaluate persisted candles chronologically and persist any newly detected buy signals."""
     key = strategy_code.strip().lower()
-    if key not in {STRATEGY_CODE, MINERVINI_CODE}:
+    if not is_strategy_implemented(key):
         raise ValueError(f"Strategy '{strategy_code}' is not implemented for live/paper signal generation.")
 
     inst = session.get(Instrument, instrument_id)
@@ -232,15 +292,21 @@ def generate_signals_for_instrument(
     bench_bars = _resolve_benchmark_bars(
         session, benchmark_instrument_id=benchmark_instrument_id, timeframe=timeframe
     )
-    strat = get_strategy(
+    strat = _build_strategy_for_code(
         key,
-        minervini_params=MinerviniParameters(
-            require_relative_strength=require_relative_strength,
-            enable_vcp_filter=enable_vcp_filter,
-            enable_breakout_filter=enable_breakout_filter,
-        ),
+        timeframe=timeframe,
+        require_relative_strength=require_relative_strength,
+        require_fundamental_data=require_fundamental_data,
+        require_market_direction=require_market_direction,
+        enable_vcp_filter=enable_vcp_filter,
+        enable_breakout_filter=enable_breakout_filter,
     )
-    results = strat.evaluate_series(bars, benchmark_bars=bench_bars, track_positions=True)
+    results = strat.evaluate_series(
+        bars,
+        benchmark_bars=bench_bars,
+        fundamentals=fundamentals,
+        track_positions=True,
+    )
     generated = []
     for res in results:
         if res.action.value == "BUY":

@@ -177,6 +177,12 @@ export class LegendQuantClient {
     });
   }
 
+  seedImplementedStrategies(): Promise<StrategyDefinition[]> {
+    return this.request<StrategyDefinition[]>('/api/v1/strategies/seed-implemented', {
+      method: 'POST',
+    });
+  }
+
   listLegends(): Promise<LegendStatus[]> {
     return this.request<LegendStatus[]>('/api/v1/strategies/legends');
   }

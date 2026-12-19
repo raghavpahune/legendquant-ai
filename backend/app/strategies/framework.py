@@ -76,6 +76,24 @@ class PositionSizingInputs:
 
 
 @dataclass(frozen=True)
+class FundamentalSnapshot:
+    """Point-in-time fundamental and institutional sponsorship metrics for CAN SLIM.
+
+    Missing values stay `None` and trigger fail-closed `UNAVAILABLE_DATA` checks
+    rather than synthetic defaults. If `reported_at` is set, future filings after
+    the evaluated price bar timestamp are rejected to prevent look-ahead bias.
+    """
+
+    quarterly_eps_growth: Decimal | None = None
+    annual_eps_growth: Decimal | None = None
+    quarterly_sales_growth: Decimal | None = None
+    institutional_holders_count: int | None = None
+    institutional_ownership_pct: Decimal | None = None
+    institutional_holders_change: int | None = None
+    reported_at: str | None = None
+
+
+@dataclass(frozen=True)
 class StrategyEvaluationInput:
     """Causal input container. Subclasses only see bars up to `eval_index`."""
 
@@ -83,6 +101,7 @@ class StrategyEvaluationInput:
     eval_index: int | None = None
     benchmark_bars: Sequence[Bar] | None = None
     universe_rs_rank: Decimal | None = None
+    fundamentals: FundamentalSnapshot | None = None
     has_open_position: bool = False
     open_entry_price: Decimal | None = None
     open_stop_price: Decimal | None = None
@@ -224,6 +243,52 @@ class BaseStrategy(ABC):
                     issues.append(f"universe_rs_rank must be within [0, 99], got {rs}")
             except (TypeError, ValueError) as exc:
                 issues.append(str(exc))
+
+        if eval_input.fundamentals is not None:
+            fund = eval_input.fundamentals
+            for field_name, val in (
+                ("quarterly_eps_growth", fund.quarterly_eps_growth),
+                ("annual_eps_growth", fund.annual_eps_growth),
+                ("quarterly_sales_growth", fund.quarterly_sales_growth),
+            ):
+                if val is not None:
+                    try:
+                        to_decimal(val, name=field_name)
+                    except (TypeError, ValueError) as exc:
+                        issues.append(str(exc))
+            if fund.institutional_ownership_pct is not None:
+                try:
+                    pct = to_decimal(
+                        fund.institutional_ownership_pct,
+                        name="institutional_ownership_pct",
+                    )
+                    if not (Decimal("0") <= pct <= Decimal("100")):
+                        issues.append(
+                            f"institutional_ownership_pct must be within [0, 100], got {pct}"
+                        )
+                except (TypeError, ValueError) as exc:
+                    issues.append(str(exc))
+            if fund.institutional_holders_count is not None:
+                if isinstance(fund.institutional_holders_count, bool) or not isinstance(
+                    fund.institutional_holders_count, int
+                ):
+                    issues.append("institutional_holders_count must be an integer")
+                elif fund.institutional_holders_count < 0:
+                    issues.append("institutional_holders_count cannot be negative")
+            if fund.institutional_holders_change is not None:
+                if isinstance(fund.institutional_holders_change, bool) or not isinstance(
+                    fund.institutional_holders_change, int
+                ):
+                    issues.append("institutional_holders_change must be an integer")
+            if fund.reported_at is not None:
+                try:
+                    rep_utc = _parse_utc(fund.reported_at)
+                    if not issues and rep_utc > _parse_utc(causal_bars[-1].bar_time):
+                        issues.append(
+                            "fundamental snapshot reported_at is after evaluated bar_time (look-ahead blocked)"
+                        )
+                except ValueError as exc:
+                    issues.append(f"fundamentals.reported_at: {exc}")
 
         required = self.metadata.required_bars
         if len(causal_bars) < required:
@@ -500,6 +565,8 @@ class BaseStrategy(ABC):
         *,
         benchmark_bars: Sequence[Bar] | None = None,
         universe_rs_by_bar_time: dict[str, Decimal] | None = None,
+        fundamentals: FundamentalSnapshot | None = None,
+        fundamentals_by_bar_time: dict[str, FundamentalSnapshot] | None = None,
         track_positions: bool = True,
         start_index: int | None = None,
     ) -> list[StrategySignalResult]:
@@ -524,12 +591,18 @@ class BaseStrategy(ABC):
                 if universe_rs_by_bar_time
                 else None
             )
+            bar_fund = (
+                fundamentals_by_bar_time.get(bar.bar_time, fundamentals)
+                if fundamentals_by_bar_time
+                else fundamentals
+            )
             res = self.evaluate(
                 StrategyEvaluationInput(
                     bars=bars,
                     eval_index=idx,
                     benchmark_bars=benchmark_bars,
                     universe_rs_rank=rs_rank,
+                    fundamentals=bar_fund,
                     has_open_position=open_pos,
                     open_entry_price=entry_px,
                     open_stop_price=stop_px,

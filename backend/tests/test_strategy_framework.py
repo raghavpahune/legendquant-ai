@@ -240,15 +240,18 @@ def test_anti_lookahead_future_bar_mutation_cannot_affect_past_signal() -> None:
 
 def test_registry_and_legend_honesty_contract() -> None:
     assert is_strategy_implemented("minervini") is True
+    assert is_strategy_implemented("oneil") is True
+    assert is_strategy_implemented("weinstein") is True
     assert is_strategy_implemented("sample_sma_volume") is True
-    assert is_strategy_implemented("oneil") is False
+    assert is_strategy_implemented("buffett") is False
 
     meta_codes = {m.code for m in list_strategy_metadata()}
-    assert meta_codes == {"minervini", "sample_sma_volume"}
+    assert meta_codes == {"minervini", "oneil", "weinstein", "sample_sma_volume"}
     assert all(m.live_trading_enabled is False for m in list_strategy_metadata())
 
-    assert LEGEND_STATUS["minervini"] == "IMPLEMENTED"
-    for unimpl in ("oneil", "weinstein", "buffett", "dalio"):
+    for impl in ("minervini", "oneil", "weinstein"):
+        assert LEGEND_STATUS[impl] == "IMPLEMENTED"
+    for unimpl in ("ryan", "seykota", "buffett", "dalio"):
         assert LEGEND_STATUS[unimpl] == "NOT_IMPLEMENTED"
         with pytest.raises(NotImplementedError):
             run_legend(unimpl)
@@ -256,4 +259,4 @@ def test_registry_and_legend_honesty_contract() -> None:
     with pytest.raises(KeyError):
         run_legend("nonexistent_investor")
     with pytest.raises(ValueError, match="not implemented"):
-        get_strategy("oneil")
+        get_strategy("buffett")
