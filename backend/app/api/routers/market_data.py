@@ -181,9 +181,10 @@ def list_market_data_providers(
 
 @router.get("/coverage", response_model=list[InstrumentCoverageResponse])
 def get_market_data_coverage(
+    calendar_version_seq: int | None = Query(default=None, ge=1),
     session: Session = Depends(get_db_session),
 ) -> list[InstrumentCoverageResponse]:
-    items = get_data_coverage(session)
+    items = get_data_coverage(session, calendar_version_seq=calendar_version_seq)
     return [InstrumentCoverageResponse(**item.__dict__) for item in items]
 
 

@@ -1,0 +1,2101 @@
+{
+  "schema_version": "1.0",
+  "version_tag": "bse-eq-2024-candidate-v1",
+  "exchange": "BSE",
+  "segment": "Equity / Cash Segment",
+  "calendar_year": 2024,
+  "timezone": "Asia/Kolkata",
+  "candidate_status": "candidate_subject_to_validation",
+  "verified_by": "step4i_step4ka_verification",
+  "verified_at": "2026-12-20T12:25:00Z",
+  "baseline_market_timings_ist": {
+    "pre_open_ist": "09:00:00-09:15:00 (entry 09:00-09:08*, matching 09:08-09:15)",
+    "normal_ist": "09:15:00-15:30:00",
+    "closing_price_window_ist": "15:30:00-15:40:00",
+    "post_close_ist": "15:40:00-16:00:00",
+    "morning_block_deal_ist": "08:45:00-09:00:00",
+    "afternoon_block_deal_ist": "14:05:00-14:20:00"
+  },
+  "notes": "BSE 2024 Equity / Cash candidate calendar manifest built from Step 4I hash-verified official BSE notices (all 5 unverified v1 dates resolved). Inactive pending governance.",
+  "official_source_documents": [
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20231212-40",
+      "circular_ref_no": "20231212-40",
+      "department": "General / Trading Operations",
+      "document_title": "Trading Holidays for the Calendar Year 2024 for Equity, Equity Derivatives and SLB Segments",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20231212-40",
+      "publication_date": "2023-12-12",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 160005,
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": true,
+      "coverage_start_date": "2024-01-01",
+      "coverage_end_date": "2024-12-31",
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2024-01-26",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Republic Day"
+        },
+        {
+          "session_date": "2024-03-08",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Mahashivratri"
+        },
+        {
+          "session_date": "2024-03-25",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Holi"
+        },
+        {
+          "session_date": "2024-03-29",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Good Friday"
+        },
+        {
+          "session_date": "2024-04-11",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Id-Ul-Fitr (Ramzan Id)"
+        },
+        {
+          "session_date": "2024-04-14",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Dr. Baba Saheb Ambedkar Jayanti (Sunday)"
+        },
+        {
+          "session_date": "2024-04-17",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Ram Navami"
+        },
+        {
+          "session_date": "2024-04-21",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Mahavir Jayanti (Sunday)"
+        },
+        {
+          "session_date": "2024-05-01",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Maharashtra Day"
+        },
+        {
+          "session_date": "2024-06-17",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Bakri Id"
+        },
+        {
+          "session_date": "2024-07-17",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Muharram"
+        },
+        {
+          "session_date": "2024-08-15",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Independence Day"
+        },
+        {
+          "session_date": "2024-09-07",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Ganesh Chaturthi (Saturday)"
+        },
+        {
+          "session_date": "2024-10-02",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Mahatma Gandhi Jayanti"
+        },
+        {
+          "session_date": "2024-10-12",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Dussehra (Saturday)"
+        },
+        {
+          "session_date": "2024-11-01",
+          "session_type": "unverified_window",
+          "is_open": true,
+          "verification_status": "unverified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Diwali * Laxmi Pujan Friday placeholder (timings notified & superseded by 20241019-1)"
+        },
+        {
+          "session_date": "2024-11-02",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Diwali Balipratipada (Saturday)"
+        },
+        {
+          "session_date": "2024-11-15",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Gurunanak Jayanti"
+        },
+        {
+          "session_date": "2024-12-25",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Christmas"
+        }
+      ],
+      "notes": "Annual 2024 BSE holiday schedule; amended by 20240119-39, 20240408-25, 20241019-1, and 20241108-19."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20231228-43",
+      "circular_ref_no": "20231228-43",
+      "department": "General / Trading Operations",
+      "document_title": "Special Live trading session on Saturday, January 20, 2024 with intraday switch over to DR site",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20231228-43",
+      "publication_date": "2023-12-28",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 235141,
+      "source_sha256": "793a9650215c4b9cabe6f7aaab7141503b097baa2d6e1b0e3b1486d5f9e71178",
+      "inner_artifacts": [],
+      "classification": "superseded",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Superseded PR->DR Saturday 2024-01-20 plan replaced by full-day Primary site session under 20240119-37."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240119-37",
+      "circular_ref_no": "20240119-37",
+      "department": "General / Trading Operations",
+      "document_title": "Special Live trading session on Saturday, January 20, 2024 \u2013 Update",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240119-37",
+      "publication_date": "2024-01-19",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 18848,
+      "source_sha256": "22de0aa5aa3df9b58c28fe091e0526474e5c800e13751a231a2af856f728304b",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [
+        "20231228-43"
+      ],
+      "records": [
+        {
+          "session_date": "2024-01-20",
+          "session_type": "special_weekend",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "SLB",
+            "Equity Derivatives"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "PR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "PR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "PR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "PR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "PR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Regular full trading timings from Primary Site (PR) per 20240119-37 (no PR->DR intraday switchover); windows mapped from BSE regular Equity schedule."
+        }
+      ],
+      "notes": "Modifies 20231228-43 to full regular Primary-site timings (09:15-15:30 Continuous)."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240119-39",
+      "circular_ref_no": "20240119-39",
+      "department": "General / Trading Operations",
+      "document_title": "Trading Holiday on January 22,2024 -Equity, Equity Derivatives, SLB",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240119-39",
+      "publication_date": "2024-01-19",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 16541,
+      "source_sha256": "6a9bfa629f326aa6fdfafe2f25bd065db63c5d35da14be912d0bbca59db93ebe",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [
+        "20231212-40"
+      ],
+      "records": [
+        {
+          "session_date": "2024-01-22",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Public Holiday under Negotiable Instruments Act, 1881"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240214-20",
+      "circular_ref_no": "20240214-20",
+      "department": "General / Trading Operations",
+      "document_title": "Special Live trading session on Saturday, March 02, 2024 with intraday switch over to DR site",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240214-20",
+      "publication_date": "2024-02-14",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 219008,
+      "source_sha256": "78a85955c038fee025218d873b2e0d737168e487c59a7e6e8e576650b82089c1",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2024-03-02",
+          "session_type": "special_weekend",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "PR Morning Block Deal Window"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "PR",
+              "notes": "PR Pre-Open (Entry 09:00-09:08*, Matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "10:00:00",
+              "session_site": "PR",
+              "notes": "PR Continuous Trading (max 5% price band)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "pre_open",
+              "open_time_ist": "11:15:00",
+              "close_time_ist": "11:30:00",
+              "session_site": "DR",
+              "notes": "DR Pre-Open (Entry 11:15-11:23*, Matching 11:23-11:30)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "normal",
+              "open_time_ist": "11:30:00",
+              "close_time_ist": "12:30:00",
+              "session_site": "DR",
+              "notes": "DR Continuous Trading (max 5% price band)"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "closing",
+              "open_time_ist": "12:30:00",
+              "close_time_ist": "12:40:00",
+              "session_site": "DR",
+              "notes": "DR Closing Session"
+            },
+            {
+              "window_seq": 7,
+              "window_type": "post_close",
+              "open_time_ist": "12:40:00",
+              "close_time_ist": "12:50:00",
+              "session_site": "DR",
+              "notes": "DR Post-Closing (Trade Modification till 13:00)"
+            }
+          ],
+          "notes": "Special Live Saturday trading session with PR->DR intraday switchover (max 5% price bands)."
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240214-31",
+      "circular_ref_no": "20240214-31",
+      "department": "General / Trading Operations",
+      "document_title": "Mock Trading Schedule for Calendar Year 2024 -Update",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240214-31",
+      "publication_date": "2024-02-14",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 19099,
+      "source_sha256": "353601fa5f3bbfe95dbe2e93366cb175e19bbbd184c743a3ee72ee1bb9bc7730",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Reschedules March 2024 Sat mock trading from Mar 02 -> Mar 16 due to 20240214-20 live session."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240302-3",
+      "circular_ref_no": "20240302-3",
+      "department": "Equity / Trading Operations",
+      "document_title": "Markets schedule (Live) after switchover from PR to DR on 2nd March\u2019 2024",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240302-3",
+      "publication_date": "2024-03-02",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 117336,
+      "source_sha256": "952d0c4a20edbf21b3d4a0106dc4e04878b2b81c7d52d5f4e495917528cb6c9f",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Corroborating live DR switchover execution schedule on 2024-03-02 (`records=[]` avoiding duplicate date key with 20240214-20)."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240408-25",
+      "circular_ref_no": "20240408-25",
+      "department": "General / Trading Operations",
+      "document_title": "Trading Holidays for the Calendar Year 2024 for Equity, Equity Derivatives and SLB Segments on account of General Election (Lok Sabha)2024",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240408-25",
+      "publication_date": "2024-04-08",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 11117,
+      "source_sha256": "7090fb306619ab377a85537e918173053e663ba5ae9829b38ee0f5c874b4fff7",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [
+        "20231212-40"
+      ],
+      "records": [
+        {
+          "session_date": "2024-05-20",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "General Election (Lok Sabha) Mumbai constituency holiday"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240416-1",
+      "circular_ref_no": "20240416-1",
+      "department": "General / Trading Operations",
+      "document_title": "Live trading Session from Disaster Recovery (DR) site \u2013 Equity, Equity Derivatives, SLB Currency Derivatives, Commodity Derivatives, Electronic Gold Receipts Segment",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240416-1",
+      "publication_date": "2024-04-16",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 62720,
+      "source_sha256": "bed72eb56797e78d8e2471f8defa1f1f74a4cadf18b6af12e8b53fb78f78bc0a",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2024-04-16",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "DR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Live Equity trading from DR site on Tuesday 2024-04-16 (Normal Market Timings)."
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240417-2",
+      "circular_ref_no": "20240417-2",
+      "department": "General / Trading Operations",
+      "document_title": "Live trading Session from Primary (PR) site \u2013 Equity, Equity Derivatives, SLB Currency Derivatives, Commodity Derivatives, Electronic Gold Receipts Segment",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240417-2",
+      "publication_date": "2024-04-17",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 46773,
+      "source_sha256": "bb64df7eecc7d76eaf511acf46c8fef78542c9ee1e4f013a02fc06f046cd5158",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2024-04-18",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "PR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "PR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "PR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "PR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "PR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "All-segments PR resumption on Thursday 2024-04-18 (2024-04-17 evening PR note applies only to Commodity Derivatives/EGR while Equity was closed for Ram Navami)."
+        }
+      ],
+      "notes": "Multi-segment notice scoped strictly to Equity dates (`2024-04-17` excluded because Commodity/EGR-only during Equity Ram Navami holiday)."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240424-5",
+      "circular_ref_no": "20240424-5",
+      "department": "General / Trading Operations",
+      "document_title": "Live trading Session from Disaster Recovery (DR) site \u2013 Equity, Equity Derivatives, SLB Currency Derivatives, Commodity Derivatives, Electronic Gold Receipts Segment",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240424-5",
+      "publication_date": "2024-04-24",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 268595,
+      "source_sha256": "7d139a5447bea06cb9e5770e30bc6c2c6d51c1c98c3710c329aa6c15e5001e96",
+      "inner_artifacts": [],
+      "classification": "superseded",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Planned Apr 29-30 DR session expressly deferred back to PR by 20240426-3."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240426-3",
+      "circular_ref_no": "20240426-3",
+      "department": "General / Trading Operations",
+      "document_title": "Live trading Session from Disaster Recovery (DR) site \u2013 Equity, Equity Derivatives, SLB Currency Derivatives, Commodity Derivatives, Electronic Gold Receipts Segment - UPDATE",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240426-3",
+      "publication_date": "2024-04-26",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 16763,
+      "source_sha256": "395ed712e4f56dcbbe20465306d18ea03b6844687c73b6ef50930c4e9d3468bc",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [
+        "20240424-5"
+      ],
+      "records": [
+        {
+          "session_date": "2024-04-29",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "PR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "PR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "PR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "PR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "PR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Deferred DR session held on Primary (PR) site per 20240426-3."
+        },
+        {
+          "session_date": "2024-04-30",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "PR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "PR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "PR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "PR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "PR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Deferred DR session held on Primary (PR) site per 20240426-3."
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240507-18",
+      "circular_ref_no": "20240507-18",
+      "department": "General / Trading Operations",
+      "document_title": "Special Live trading session on Saturday, May 18, 2024 with intraday switch over to DR site",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240507-18",
+      "publication_date": "2024-05-07",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 236033,
+      "source_sha256": "7e88dee9e4cff885857a0399133a53fbda8c3912face92a92b9b069f7d285b33",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2024-05-18",
+          "session_type": "special_weekend",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "PR Morning Block Deal Window"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "PR",
+              "notes": "PR Pre-Open (Entry 09:00-09:08*, Matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "10:00:00",
+              "session_site": "PR",
+              "notes": "PR Continuous Trading (max 5% price band)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "pre_open",
+              "open_time_ist": "11:15:00",
+              "close_time_ist": "11:30:00",
+              "session_site": "DR",
+              "notes": "DR Pre-Open (Entry 11:15-11:23*, Matching 11:23-11:30)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "normal",
+              "open_time_ist": "11:30:00",
+              "close_time_ist": "12:30:00",
+              "session_site": "DR",
+              "notes": "DR Continuous Trading (max 5% price band)"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "closing",
+              "open_time_ist": "12:30:00",
+              "close_time_ist": "12:40:00",
+              "session_site": "DR",
+              "notes": "DR Closing Session"
+            },
+            {
+              "window_seq": 7,
+              "window_type": "post_close",
+              "open_time_ist": "12:40:00",
+              "close_time_ist": "12:50:00",
+              "session_site": "DR",
+              "notes": "DR Post-Closing (Trade Modification till 13:00)"
+            }
+          ],
+          "notes": "Special Live Saturday trading session with PR->DR intraday switchover (max 5% price bands; T+0 closed)."
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240613-6",
+      "circular_ref_no": "20240613-6",
+      "department": "General / Trading Operations",
+      "document_title": "Live trading Session from Disaster Recovery (DR) site \u2013 Equity, Equity Derivatives, SLB Currency Derivatives, Commodity Derivatives, Electronic Gold Receipts Segment",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240613-6",
+      "publication_date": "2024-06-13",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 271350,
+      "source_sha256": "e22d8237aa3f2656802f06cc278e1312a76ab50c8a089cda29c1cdb9a185c457",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2024-06-18",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "DR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Live Equity trading from DR site (2024-06-17 second session applies only to Commodity Derivatives/EGR while Equity was closed for Bakri Id)."
+        },
+        {
+          "session_date": "2024-06-19",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "DR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Live Equity trading from DR site (Normal Market Timings)."
+        }
+      ],
+      "notes": "Multi-segment notice scoped strictly to Equity dates (`2024-06-17` excluded because Commodity/EGR-only during Equity Bakri Id holiday)."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20241019-1",
+      "circular_ref_no": "20241019-1",
+      "department": "Equity / Trading Operations",
+      "document_title": "Muhurat Trading Session for Equity Segment on account of Diwali Laxmi Pujan",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20241019-1",
+      "publication_date": "2024-10-19",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 122997,
+      "source_sha256": "9fa53ba25beabf6242e3795ae081c0b8c5f8a9543cbf446cd60b2a81759afc3b",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [
+        "20231212-40"
+      ],
+      "records": [
+        {
+          "session_date": "2024-11-01",
+          "session_type": "muhurat",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "17:30:00",
+              "close_time_ist": "17:45:00",
+              "session_site": "PR",
+              "notes": "First Block Deal Window (05:30 pm - 05:45 pm)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "17:45:00",
+              "close_time_ist": "18:00:00",
+              "session_site": "PR",
+              "notes": "Pre-Open (Entry 17:45-17:53*, Matching 17:53-18:00)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "18:00:00",
+              "close_time_ist": "19:00:00",
+              "session_site": "PR",
+              "notes": "Continuous Trading (06:00 pm - 07:00 pm)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "closing",
+              "open_time_ist": "19:00:00",
+              "close_time_ist": "19:10:00",
+              "session_site": "PR",
+              "notes": "Closing Session (07:00 pm - 07:10 pm)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "19:10:00",
+              "close_time_ist": "19:20:00",
+              "session_site": "PR",
+              "notes": "Post-closing Session (Trade Mod/Annulment till 19:30)"
+            }
+          ],
+          "notes": "Diwali Laxmi Pujan Muhurat Trading Session for BSE Equity Segment on Friday, November 01, 2024"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20241108-19",
+      "circular_ref_no": "20241108-19",
+      "department": "General / Trading Operations",
+      "document_title": "Trading Holidays for Equity, Equity Derivatives and SLB Segments on account of Assembly General Elections 2024",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20241108-19",
+      "publication_date": "2024-11-08",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 11457,
+      "source_sha256": "9d06000bde01f6bab6445ff43e1e8bcc99d4fc0a0284cffa590a7c39aed1f7d9",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [
+        "20231212-40"
+      ],
+      "records": [
+        {
+          "session_date": "2024-11-20",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity",
+            "Equity Derivatives",
+            "SLB"
+          ],
+          "windows": [],
+          "notes": "Assembly General Elections in Maharashtra"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20241113-31",
+      "circular_ref_no": "20241113-31",
+      "department": "General / Post Trade",
+      "document_title": "Settlement Holiday for All Segments on account of Assembly General Elections 2024",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20241113-31",
+      "publication_date": "2024-11-13",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 28482,
+      "source_sha256": "e48b40f432893f17ed007793feeeb6bfe08f5a642a3b15dfae24e203d1ef980a",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Corroborating ICCL all-segments settlement holiday on 2024-11-20 (`records=[]`)."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20241218-54",
+      "circular_ref_no": "20241218-54",
+      "department": "General / Trading Operations",
+      "document_title": "Live trading Session from Disaster Recovery (DR) site \u2013 Equity, Equity Derivatives, SLB Currency Derivatives, Commodity Derivatives, Electronic Gold Receipts Segment",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20241218-54",
+      "publication_date": "2024-12-18",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 195712,
+      "source_sha256": "a1d2d722c83bc466533270e07d6a9490e01512676214fd6a52c109f7da173197",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2024-12-23",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "DR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Live Equity trading from DR site (Normal Market Timings)"
+        },
+        {
+          "session_date": "2024-12-24",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window (Session-1)"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:15:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Continuous Trading (Normal Market)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window (Session-2)"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "closing",
+              "open_time_ist": "15:30:00",
+              "close_time_ist": "15:40:00",
+              "session_site": "DR",
+              "notes": "Closing Session"
+            },
+            {
+              "window_seq": 6,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing Session"
+            }
+          ],
+          "notes": "Live Equity trading from DR site (Normal Market Timings)"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20231220-35",
+      "circular_ref_no": "20231220-35",
+      "department": "General / Trading Operations",
+      "document_title": "Mock Trading Schedule for Calendar Year 2024",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20231220-35",
+      "publication_date": "2023-12-20",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 77702,
+      "source_sha256": "246dc2ccc297b176aa912100bd892021d04124f651ba920cee298645a85afadc",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Corroborating 2024 Saturday Mock Trading schedule."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20231228-65",
+      "circular_ref_no": "20231228-65",
+      "department": "General / Post Trade",
+      "document_title": "Settlement Holidays for the Calendar Year 2024",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20231228-65",
+      "publication_date": "2023-12-28",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 167550,
+      "source_sha256": "42288c417e3ac75ff7c87fa69ff76859749c8abdfbef708836fa0064c23a09ee",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Corroborating ICCL 2024 Settlement Holidays (Feb 19, Apr 01, Apr 09, May 23, Sep 16 settlement-only; Equity open)."
+    },
+    {
+      "exchange": "BSE",
+      "calendar_year": 2024,
+      "circular_id": "20240914-5",
+      "circular_ref_no": "20240914-5",
+      "department": "General / Post Trade",
+      "document_title": "SETTLEMENT HOLIDAYS ON SEPTEMBER 16, 2024 AND SEPTEMBER 18, 2024(EQUITY & SLB)",
+      "source_url": "https://beta.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240914-5",
+      "publication_date": "2024-09-14",
+      "retrieval_date": "2026-12-20",
+      "document_format": "html",
+      "bytes": 13876,
+      "source_sha256": "840278febba6c5cb5ecb4fa393c728067331ae360eea5e11849bebbaec72a6b9",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [],
+      "records": [],
+      "notes": "Corroborating ICCL settlement-only holidays Sep 16 and Sep 18 (Id-E-Milad; Equity trading remained open)."
+    }
+  ],
+  "trading_holidays": [
+    {
+      "date": "2024-01-22",
+      "day": "Monday",
+      "holiday_name": "Public Holiday under Negotiable Instruments Act, 1881",
+      "circular_id": "20240119-39",
+      "source_sha256": "6a9bfa629f326aa6fdfafe2f25bd065db63c5d35da14be912d0bbca59db93ebe",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-01-26",
+      "day": "Friday",
+      "holiday_name": "Republic Day",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-03-08",
+      "day": "Friday",
+      "holiday_name": "Mahashivratri",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-03-25",
+      "day": "Monday",
+      "holiday_name": "Holi",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-03-29",
+      "day": "Friday",
+      "holiday_name": "Good Friday",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-04-11",
+      "day": "Thursday",
+      "holiday_name": "Id-Ul-Fitr (Ramzan Id)",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-04-17",
+      "day": "Wednesday",
+      "holiday_name": "Ram Navami",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-05-01",
+      "day": "Wednesday",
+      "holiday_name": "Maharashtra Day",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-05-20",
+      "day": "Monday",
+      "holiday_name": "General Election (Lok Sabha Mumbai)",
+      "circular_id": "20240408-25",
+      "source_sha256": "7090fb306619ab377a85537e918173053e663ba5ae9829b38ee0f5c874b4fff7",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-06-17",
+      "day": "Monday",
+      "holiday_name": "Bakri Id",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-07-17",
+      "day": "Wednesday",
+      "holiday_name": "Muharram",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-08-15",
+      "day": "Thursday",
+      "holiday_name": "Independence Day",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-10-02",
+      "day": "Wednesday",
+      "holiday_name": "Mahatma Gandhi Jayanti",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-11-15",
+      "day": "Friday",
+      "holiday_name": "Gurunanak Jayanti",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-11-20",
+      "day": "Wednesday",
+      "holiday_name": "Assembly General Elections in Maharashtra",
+      "circular_id": "20241108-19",
+      "source_sha256": "9d06000bde01f6bab6445ff43e1e8bcc99d4fc0a0284cffa590a7c39aed1f7d9",
+      "applicable_segments": [
+        "Equity"
+      ]
+    },
+    {
+      "date": "2024-12-25",
+      "day": "Wednesday",
+      "holiday_name": "Christmas",
+      "circular_id": "20231212-40",
+      "source_sha256": "f3ca7718db51cdef3e371654077b75488b2bb954190e5711fe99c2841c11cd90",
+      "applicable_segments": [
+        "Equity"
+      ]
+    }
+  ],
+  "weekend_holidays": [
+    {
+      "date": "2024-04-14",
+      "day": "Sunday",
+      "holiday_name": "Dr. Baba Saheb Ambedkar Jayanti",
+      "circular_id": "20231212-40"
+    },
+    {
+      "date": "2024-04-21",
+      "day": "Sunday",
+      "holiday_name": "Mahavir Jayanti",
+      "circular_id": "20231212-40"
+    },
+    {
+      "date": "2024-09-07",
+      "day": "Saturday",
+      "holiday_name": "Ganesh Chaturthi",
+      "circular_id": "20231212-40"
+    },
+    {
+      "date": "2024-10-12",
+      "day": "Saturday",
+      "holiday_name": "Dussehra",
+      "circular_id": "20231212-40"
+    },
+    {
+      "date": "2024-11-02",
+      "day": "Saturday",
+      "holiday_name": "Diwali Balipratipada",
+      "circular_id": "20231212-40"
+    }
+  ],
+  "special_trading_sessions": [
+    {
+      "date": "2024-01-20",
+      "day": "Saturday",
+      "category": "Saturday Regular Live Trading Session (PR only, split withdrawn)",
+      "session_type": "special_weekend",
+      "circular_id": "20240119-37",
+      "source_sha256": "22de0aa5aa3df9b58c28fe091e0526474e5c800e13751a231a2af856f728304b",
+      "applicable_segments": [
+        "Equity"
+      ],
+      "windows": [
+        {
+          "window_seq": 1,
+          "window_type": "block_deal",
+          "open_time_ist": "08:45:00",
+          "close_time_ist": "09:00:00",
+          "session_site": "PR",
+          "notes": "Morning Block Deal Window (Session-1)"
+        },
+        {
+          "window_seq": 2,
+          "window_type": "pre_open",
+          "open_time_ist": "09:00:00",
+          "close_time_ist": "09:15:00",
+          "session_site": "PR",
+          "notes": "Pre-Open call auction (order entry 09:00-09:08*, matching 09:08-09:15)"
+        },
+        {
+          "window_seq": 3,
+          "window_type": "normal",
+          "open_time_ist": "09:15:00",
+          "close_time_ist": "15:30:00",
+          "session_site": "PR",
+          "notes": "Continuous Trading (Normal Market)"
+        },
+        {
+          "window_seq": 4,
+          "window_type": "block_deal",
+          "open_time_ist": "14:05:00",
+          "close_time_ist": "14:20:00",
+          "session_site": "PR",
+          "notes": "Afternoon Block Deal Window (Session-2)"
+        },
+        {
+          "window_seq": 5,
+          "window_type": "closing",
+          "open_time_ist": "15:30:00",
+          "close_time_ist": "15:40:00",
+          "session_site": "PR",
+          "notes": "Closing Session"
+        },
+        {
+          "window_seq": 6,
+          "window_type": "post_close",
+          "open_time_ist": "15:40:00",
+          "close_time_ist": "16:00:00",
+          "session_site": "PR",
+          "notes": "Post-Closing Session"
+        }
+      ]
+    },
+    {
+      "date": "2024-03-02",
+      "day": "Saturday",
+      "category": "Special Live Saturday Trading Session (PR -> DR switchover)",
+      "session_type": "special_weekend",
+      "circular_id": "20240214-20",
+      "source_sha256": "78a85955c038fee025218d873b2e0d737168e487c59a7e6e8e576650b82089c1",
+      "applicable_segments": [
+        "Equity"
+      ],
+      "windows": [
+        {
+          "window_seq": 1,
+          "window_type": "block_deal",
+          "open_time_ist": "08:45:00",
+          "close_time_ist": "09:00:00",
+          "session_site": "PR",
+          "notes": "PR Morning Block Deal Window"
+        },
+        {
+          "window_seq": 2,
+          "window_type": "pre_open",
+          "open_time_ist": "09:00:00",
+          "close_time_ist": "09:15:00",
+          "session_site": "PR",
+          "notes": "PR Pre-Open (Entry 09:00-09:08*, Matching 09:08-09:15)"
+        },
+        {
+          "window_seq": 3,
+          "window_type": "normal",
+          "open_time_ist": "09:15:00",
+          "close_time_ist": "10:00:00",
+          "session_site": "PR",
+          "notes": "PR Continuous Trading (max 5% price band)"
+        },
+        {
+          "window_seq": 4,
+          "window_type": "pre_open",
+          "open_time_ist": "11:15:00",
+          "close_time_ist": "11:30:00",
+          "session_site": "DR",
+          "notes": "DR Pre-Open (Entry 11:15-11:23*, Matching 11:23-11:30)"
+        },
+        {
+          "window_seq": 5,
+          "window_type": "normal",
+          "open_time_ist": "11:30:00",
+          "close_time_ist": "12:30:00",
+          "session_site": "DR",
+          "notes": "DR Continuous Trading (max 5% price band)"
+        },
+        {
+          "window_seq": 6,
+          "window_type": "closing",
+          "open_time_ist": "12:30:00",
+          "close_time_ist": "12:40:00",
+          "session_site": "DR",
+          "notes": "DR Closing Session"
+        },
+        {
+          "window_seq": 7,
+          "window_type": "post_close",
+          "open_time_ist": "12:40:00",
+          "close_time_ist": "12:50:00",
+          "session_site": "DR",
+          "notes": "DR Post-Closing (Trade Modification till 13:00)"
+        }
+      ]
+    },
+    {
+      "date": "2024-05-18",
+      "day": "Saturday",
+      "category": "Special Live Saturday Trading Session (PR -> DR switchover)",
+      "session_type": "special_weekend",
+      "circular_id": "20240507-18",
+      "source_sha256": "7e88dee9e4cff885857a0399133a53fbda8c3912face92a92b9b069f7d285b33",
+      "applicable_segments": [
+        "Equity"
+      ],
+      "windows": [
+        {
+          "window_seq": 1,
+          "window_type": "block_deal",
+          "open_time_ist": "08:45:00",
+          "close_time_ist": "09:00:00",
+          "session_site": "PR",
+          "notes": "PR Morning Block Deal Window"
+        },
+        {
+          "window_seq": 2,
+          "window_type": "pre_open",
+          "open_time_ist": "09:00:00",
+          "close_time_ist": "09:15:00",
+          "session_site": "PR",
+          "notes": "PR Pre-Open (Entry 09:00-09:08*, Matching 09:08-09:15)"
+        },
+        {
+          "window_seq": 3,
+          "window_type": "normal",
+          "open_time_ist": "09:15:00",
+          "close_time_ist": "10:00:00",
+          "session_site": "PR",
+          "notes": "PR Continuous Trading (max 5% price band)"
+        },
+        {
+          "window_seq": 4,
+          "window_type": "pre_open",
+          "open_time_ist": "11:15:00",
+          "close_time_ist": "11:30:00",
+          "session_site": "DR",
+          "notes": "DR Pre-Open (Entry 11:15-11:23*, Matching 11:23-11:30)"
+        },
+        {
+          "window_seq": 5,
+          "window_type": "normal",
+          "open_time_ist": "11:30:00",
+          "close_time_ist": "12:30:00",
+          "session_site": "DR",
+          "notes": "DR Continuous Trading (max 5% price band)"
+        },
+        {
+          "window_seq": 6,
+          "window_type": "closing",
+          "open_time_ist": "12:30:00",
+          "close_time_ist": "12:40:00",
+          "session_site": "DR",
+          "notes": "DR Closing Session"
+        },
+        {
+          "window_seq": 7,
+          "window_type": "post_close",
+          "open_time_ist": "12:40:00",
+          "close_time_ist": "12:50:00",
+          "session_site": "DR",
+          "notes": "DR Post-Closing (Trade Modification till 13:00)"
+        }
+      ]
+    },
+    {
+      "date": "2024-11-01",
+      "day": "Friday",
+      "category": "Diwali Muhurat Trading",
+      "session_type": "muhurat",
+      "circular_id": "20241019-1",
+      "source_sha256": "9fa53ba25beabf6242e3795ae081c0b8c5f8a9543cbf446cd60b2a81759afc3b",
+      "applicable_segments": [
+        "Equity"
+      ],
+      "windows": [
+        {
+          "window_seq": 1,
+          "window_type": "block_deal",
+          "open_time_ist": "17:30:00",
+          "close_time_ist": "17:45:00",
+          "session_site": "PR",
+          "notes": "First Block Deal Window (05:30 pm - 05:45 pm)"
+        },
+        {
+          "window_seq": 2,
+          "window_type": "pre_open",
+          "open_time_ist": "17:45:00",
+          "close_time_ist": "18:00:00",
+          "session_site": "PR",
+          "notes": "Pre-Open (Entry 17:45-17:53*, Matching 17:53-18:00)"
+        },
+        {
+          "window_seq": 3,
+          "window_type": "normal",
+          "open_time_ist": "18:00:00",
+          "close_time_ist": "19:00:00",
+          "session_site": "PR",
+          "notes": "Continuous Trading (06:00 pm - 07:00 pm)"
+        },
+        {
+          "window_seq": 4,
+          "window_type": "closing",
+          "open_time_ist": "19:00:00",
+          "close_time_ist": "19:10:00",
+          "session_site": "PR",
+          "notes": "Closing Session (07:00 pm - 07:10 pm)"
+        },
+        {
+          "window_seq": 5,
+          "window_type": "post_close",
+          "open_time_ist": "19:10:00",
+          "close_time_ist": "19:20:00",
+          "session_site": "PR",
+          "notes": "Post-closing Session (Trade Mod/Annulment till 19:30)"
+        }
+      ]
+    }
+  ],
+  "modified_holidays": [
+    {
+      "date": "2024-01-20",
+      "change_type": "pr_dr_split_converted_to_regular_pr_session",
+      "from_status": "PR+DR split (20231228-43 superseded)",
+      "to_status": "Regular full PR market timings 09:15-15:30 IST (20240119-37)",
+      "effective_is_open": true,
+      "effective_session_type": "special_weekend",
+      "circular_id": "20240119-37"
+    },
+    {
+      "date": "2024-01-22",
+      "change_type": "ad_hoc_holiday_added",
+      "from_status": "normal weekday (20231212-40)",
+      "to_status": "closed_holiday NI Act (20240119-39)",
+      "effective_is_open": false,
+      "effective_session_type": "closed_holiday",
+      "circular_id": "20240119-39"
+    },
+    {
+      "date": "2024-05-20",
+      "change_type": "ad_hoc_holiday_added",
+      "from_status": "normal weekday (20231212-40)",
+      "to_status": "closed_holiday Lok Sabha Election Mumbai (20240408-25)",
+      "effective_is_open": false,
+      "effective_session_type": "closed_holiday",
+      "circular_id": "20240408-25"
+    },
+    {
+      "date": "2024-11-01",
+      "change_type": "muhurat_windows_specified",
+      "from_status": "unverified_window placeholder (20231212-40)",
+      "to_status": "muhurat 18:00-19:00 IST (20241019-1)",
+      "effective_is_open": true,
+      "effective_session_type": "muhurat",
+      "circular_id": "20241019-1"
+    },
+    {
+      "date": "2024-11-20",
+      "change_type": "ad_hoc_holiday_added",
+      "from_status": "normal weekday (20231212-40)",
+      "to_status": "closed_holiday Assembly General Elections (20241108-19)",
+      "effective_is_open": false,
+      "effective_session_type": "closed_holiday",
+      "circular_id": "20241108-19"
+    }
+  ],
+  "superseded_sources": [
+    {
+      "circular_id": "20231228-43",
+      "superseded_by": "20240119-37",
+      "reason": "Withdrawn PR->DR split on 2024-01-20 replaced by full regular PR timings"
+    },
+    {
+      "circular_id": "20240424-5",
+      "superseded_by": "20240426-3",
+      "reason": "Deferred Apr 29-30 DR run restored to PR site"
+    }
+  ],
+  "completeness_assessment": {
+    "expected_candidate_status": "complete",
+    "annual_circular_id": "20231212-40",
+    "coverage_start_date": "2024-01-01",
+    "coverage_end_date": "2024-12-31",
+    "archive_sweep_coverage": "2024-01-01..2024-12-31 full multi-axis WebForms sweep (0 truncations)",
+    "special_sessions_reviewed": true,
+    "exceptional_closures_reviewed": true
+  },
+  "unresolved_evidence": [
+    {
+      "scope": "non_blocking_ancillary_attachment_and_regular_timings_wording",
+      "circular_ids": [
+        "20240119-37",
+        "20240119-39",
+        "20240214-20",
+        "20240416-1",
+        "20240424-5",
+        "20240507-18",
+        "20240613-6",
+        "20241218-54"
+      ],
+      "detail": "Notice 20240119-37 instructs regular market timings without reprinting clocks (resolved to BSE Equity standard 09:15-15:30 schedule per 20231228-43 / 20241223-12); external GAD/RBI attachments and DR technical Annexure_EQ.zip files are not separately archived in scratch."
+    }
+  ]
+}

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.money import money, price
 from app.market_data.quality import parse_timestamp
 from app.models.tables import JournalEntry
+from app.services.calendar_registry import normalize_calendar_provenance
 
 
 def _normalize_utc(ts: datetime | str) -> datetime:
@@ -45,7 +46,15 @@ def record_journal_entry(
     fee_schedule: str,
     data_source: str,
     model_version: str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_version_tag: str | None = None,
+    calendar_mode: str = "legacy_pre_0007",
 ) -> JournalEntry:
+    cal_seq, cal_tag, cal_mode = normalize_calendar_provenance(
+        calendar_version_seq=calendar_version_seq,
+        calendar_version_tag=calendar_version_tag,
+        calendar_mode=calendar_mode,
+    )
     entry = JournalEntry(
         account_id=account_id,
         position_id=position_id,
@@ -70,6 +79,9 @@ def record_journal_entry(
         fee_schedule=fee_schedule.strip(),
         model_version=model_version,
         data_source=data_source.strip(),
+        calendar_version_seq=cal_seq,
+        calendar_version_tag=cal_tag,
+        calendar_mode=cal_mode,
     )
     session.add(entry)
     session.flush()

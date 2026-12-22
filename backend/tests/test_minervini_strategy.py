@@ -17,6 +17,7 @@ from app.strategies.legends.minervini import (
     MinerviniParameters,
     MinerviniTrendTemplateStrategy,
 )
+from calendar_test_helpers import as_sample_weekday_bars
 
 
 def _stage2_series(
@@ -380,8 +381,8 @@ def test_minervini_api_seed_evaluate_signal_and_paper_risk_integration(tmp_path:
         from app.services import ingest_bars
 
         with session_scope(app.state.session_factory) as session:
-            leader_inst, _ = ingest_bars(session, _stage2_series(265))
-            bench_inst, _ = ingest_bars(session, _flat_benchmark_series(265))
+            leader_inst, _ = ingest_bars(session, as_sample_weekday_bars(_stage2_series(265)))
+            bench_inst, _ = ingest_bars(session, as_sample_weekday_bars(_flat_benchmark_series(265)))
             leader_id = leader_inst.id
             bench_id = bench_inst.id
 
@@ -659,11 +660,12 @@ def test_minervini_respects_risk_engine_controls_and_full_journal_attribution(
         from app.services import ingest_bars
 
         with session_scope(app.state.session_factory) as session:
-            leader_inst, _ = ingest_bars(session, _stage2_series(265))
+            leader_inst, _ = ingest_bars(session, as_sample_weekday_bars(_stage2_series(265)))
             leader2_inst, _ = ingest_bars(
-                session, _stage2_series(265, symbol="LEADER2", start_price=Decimal("200.00"))
+                session,
+                as_sample_weekday_bars(_stage2_series(265, symbol="LEADER2", start_price=Decimal("200.00"))),
             )
-            bench_inst, _ = ingest_bars(session, _flat_benchmark_series(265))
+            bench_inst, _ = ingest_bars(session, as_sample_weekday_bars(_flat_benchmark_series(265)))
             leader_id = leader_inst.id
             leader2_id = leader2_inst.id
             bench_id = bench_inst.id

@@ -33,6 +33,13 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
     assert {
         "accounts",
         "audit_logs",
+        "calendar_registry_audit_logs",
+        "calendar_registry_state",
+        "calendar_registry_versions",
+        "calendar_version_overrides",
+        "exchange_calendar_coverage",
+        "exchange_session_overrides",
+        "exchange_session_windows",
         "candles",
         "executions",
         "instruments",
@@ -58,9 +65,16 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
     acct_cols = {col["name"] for col in inspector.get_columns("accounts")}
     assert {"account_type", "peak_equity", "updated_at"}.issubset(acct_cols)
     order_cols = {col["name"] for col in inspector.get_columns("orders")}
-    assert {"stop_price", "strategy_code", "timeframe", "signal_time", "idempotency_key"}.issubset(
-        order_cols
-    )
+    assert {
+        "stop_price",
+        "strategy_code",
+        "timeframe",
+        "signal_time",
+        "idempotency_key",
+        "calendar_version_seq",
+        "calendar_version_tag",
+        "calendar_mode",
+    }.issubset(order_cols)
     pos_cols = {col["name"] for col in inspector.get_columns("positions")}
     assert {
         "original_quantity",
@@ -70,6 +84,15 @@ def test_alembic_upgrade_and_downgrade_on_fresh_database(tmp_path: Path) -> None
         "fractional_entitlement",
     }.issubset(pos_cols)
     engine.dispose()
+
+    command.downgrade(cfg, "0006_phase4g1b_daily_risk_sessions")
+    engine_v6 = make_engine(db_url)
+    v6_insp = inspect(engine_v6)
+    v6_tables = set(v6_insp.get_table_names())
+    assert "calendar_registry_versions" not in v6_tables
+    assert "exchange_session_overrides" not in v6_tables
+    assert "calendar_version_seq" not in {c["name"] for c in v6_insp.get_columns("orders")}
+    engine_v6.dispose()
 
     command.downgrade(cfg, "0005_phase4g1a_corporate_actions")
     engine_v5 = make_engine(db_url)

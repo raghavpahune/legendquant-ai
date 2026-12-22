@@ -6,9 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.money import money
-from app.models.tables import RiskDecision, RiskLimit
+from app.models.tables import DailyRiskSession, RiskDecision, RiskLimit
 from app.risk.engine import EntryApproval, RiskLimits
 from app.services.audit import record_audit
+from app.services.calendar_registry import normalize_calendar_provenance
 
 
 def to_domain_limits(row: RiskLimit) -> RiskLimits:
@@ -44,9 +45,32 @@ def update_risk_limits(
     row.updated_at = datetime.now(timezone.utc)
     session.flush()
 
-    from app.services.daily_risk import ensure_daily_risk_session
+    from app.services.daily_risk import (
+        ensure_daily_risk_session,
+        kolkata_session_date,
+        recalculate_daily_risk_session,
+    )
 
-    ensure_daily_risk_session(session, account_id=account_id, refresh_existing=True)
+    today_date = kolkata_session_date()
+    existing_today = session.scalar(
+        select(DailyRiskSession).where(
+            DailyRiskSession.account_id == account_id,
+            DailyRiskSession.session_date == today_date,
+        )
+    )
+    if existing_today is not None:
+        recalculate_daily_risk_session(session, risk_session=existing_today)
+    else:
+        from app.models.tables import Account
+
+        acct = session.get(Account, account_id)
+        if acct is not None and acct.account_type == "synthetic_demo":
+            ensure_daily_risk_session(
+                session,
+                account_id=account_id,
+                exchange="SAMPLE",
+                refresh_existing=True,
+            )
 
     record_audit(
         session,
@@ -68,6 +92,9 @@ def record_risk_decision(
     reason: str | None = None,
     quantity: int | None = None,
     potential_loss=None,
+    calendar_version_seq: int | None = None,
+    calendar_version_tag: str | None = None,
+    calendar_mode: str = "legacy_pre_0007",
 ) -> RiskDecision:
     if approval is not None:
         resolved_verdict = "approved" if approval.approved else "rejected"
@@ -85,6 +112,12 @@ def record_risk_decision(
             allow_negative=False,
         )
 
+    cal_seq, cal_tag, cal_mode = normalize_calendar_provenance(
+        calendar_version_seq=calendar_version_seq,
+        calendar_version_tag=calendar_version_tag,
+        calendar_mode=calendar_mode,
+    )
+
     decision = RiskDecision(
         account_id=account_id,
         signal_id=signal_id,
@@ -92,6 +125,9 @@ def record_risk_decision(
         reason=resolved_reason,
         quantity=resolved_qty,
         potential_loss=resolved_loss,
+        calendar_version_seq=cal_seq,
+        calendar_version_tag=cal_tag,
+        calendar_mode=cal_mode,
     )
     session.add(decision)
     session.flush()

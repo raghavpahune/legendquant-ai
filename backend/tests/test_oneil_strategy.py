@@ -19,6 +19,7 @@ from app.strategies.framework import (
 )
 from app.strategies.legends import LEGEND_STATUS, run_legend
 from app.strategies.legends.oneil import ONeilCanSlimStrategy, ONeilParameters
+from calendar_test_helpers import as_sample_weekday_bars
 
 
 def _growth_leader_series(
@@ -283,8 +284,8 @@ def test_oneil_api_risk_order_execution_and_journal_integration(tmp_path: Path) 
     headers = {"Authorization": "Bearer oneil-api-secret"}
 
     try:
-        bars = _growth_leader_series(262, breakout_idx=261, breakout_volume=95_000)
-        bench = _uptrend_benchmark(262)
+        bars = as_sample_weekday_bars(_growth_leader_series(262, breakout_idx=261, breakout_volume=95_000))
+        bench = as_sample_weekday_bars(_uptrend_benchmark(262))
         with session_scope(app.state.session_factory) as session:
             inst, _ = ingest_bars(session, bars)
             bench_inst, _ = ingest_bars(session, bench)

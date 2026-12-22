@@ -1,7 +1,7 @@
 """Persistence-connected quantitative research scanner, backtest, walk-forward, and history services."""
 
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
 import json
@@ -11,6 +11,14 @@ from sqlalchemy.orm import Session
 
 from app.core.money import money, price
 from app.market_data.bars import Bar
+from app.market_data.calendar import (
+    CalendarCoverageError,
+    CalendarMode,
+    ExchangeCalendarPort,
+    INDIAN_EQUITY_EXCHANGES,
+    SyntheticSampleCalendarAdapter,
+    normalize_exchange_code,
+)
 from app.market_data.corporate_actions import (
     AdjustmentMode,
     CorporateActionInput,
@@ -33,7 +41,20 @@ from app.research.scanner import (
 )
 from app.research.strategies import get_research_strategy
 from app.risk.engine import RiskLimits
-from app.services.market_data import list_corporate_actions, resolve_candles_as_bars
+from app.services.calendar_registry import (
+    CalendarSnapshotCache,
+    DEFAULT_CALENDAR_SNAPSHOT_CACHE,
+    PinnedExchangeCalendar,
+    resolve_calendar_active_metadata,
+    resolve_exchange_calendar,
+    resolve_pinned_real_calendar,
+    validate_requested_calendar_version_seq,
+)
+from app.services.market_data import (
+    list_corporate_actions,
+    resolve_candles_as_bars,
+    validate_series_calendar,
+)
 from app.strategies.framework import FundamentalSnapshot
 
 
@@ -46,6 +67,10 @@ class _ResolvedResearchUniverse:
     ca_by_symbol: dict[str, list[CorporateActionInput]]
     bench_cas: list[CorporateActionInput]
     source_warnings: list[str]
+    calendar_version_seq: int | None
+    calendar_version_tag: str | None
+    calendar_mode: str
+    is_active_calendar: bool | None
 
 
 def _resolve_universe_bars(
@@ -55,6 +80,8 @@ def _resolve_universe_bars(
     timeframe: str,
     include_sample: bool,
     benchmark_instrument_id: str | None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> _ResolvedResearchUniverse:
     if instrument_ids:
         target_insts: list[Instrument] = []
@@ -69,10 +96,72 @@ def _resolve_universe_bars(
             stmt = stmt.where(Instrument.is_sample == 0)
         target_insts = list(session.scalars(stmt).all())
 
+    if calendar_version_seq is not None and calendar_port is None:
+        validate_requested_calendar_version_seq(session, calendar_version_seq)
+
     if not target_insts:
         raise ValueError(
             "No eligible instruments found. Ingest NSE/BSE historical data or explicitly enable sample inclusion."
         )
+
+    bench_inst: Instrument | None = None
+    if benchmark_instrument_id is not None:
+        bench_inst = session.get(Instrument, benchmark_instrument_id)
+        if bench_inst is None:
+            raise LookupError(f"Benchmark instrument not found: {benchmark_instrument_id}")
+
+    all_candidate_exchs = {normalize_exchange_code(i.exchange) for i in target_insts}
+    if bench_inst is not None:
+        all_candidate_exchs.add(normalize_exchange_code(bench_inst.exchange))
+
+    # Preserve fail-closed isolation when the caller requested ONLY synthetic SAMPLE scope
+    # alongside an explicit real-registry calendar pin.
+    if all_candidate_exchs == {"SAMPLE"} and calendar_version_seq is not None:
+        resolve_exchange_calendar(
+            session,
+            exchange="SAMPLE",
+            calendar_version_seq=calendar_version_seq,
+            calendar_port=(
+                calendar_port
+                if isinstance(calendar_port, SyntheticSampleCalendarAdapter)
+                else None
+            ),
+        )
+
+    # Derive calendar bindings and provenance strictly from instruments/benchmarks whose bars
+    # actually enter evaluation, never from un-populated zero-candle candidate records.
+    pinned_real: PinnedExchangeCalendar | None = None
+    sample_binding: PinnedExchangeCalendar | None = None
+    real_evaluated = False
+    sample_evaluated = False
+
+    def _binding_for(exch: str) -> PinnedExchangeCalendar | None:
+        nonlocal pinned_real, sample_binding, real_evaluated, sample_evaluated
+        norm_exch = normalize_exchange_code(exch)
+        if norm_exch == "SAMPLE":
+            if sample_binding is None:
+                sample_binding = resolve_exchange_calendar(
+                    session,
+                    exchange="SAMPLE",
+                    calendar_version_seq=None,
+                    calendar_port=(
+                        calendar_port
+                        if isinstance(calendar_port, SyntheticSampleCalendarAdapter)
+                        else None
+                    ),
+                )
+            sample_evaluated = True
+            return sample_binding
+        if norm_exch in INDIAN_EQUITY_EXCHANGES:
+            if pinned_real is None:
+                pinned_real = resolve_pinned_real_calendar(
+                    session,
+                    calendar_version_seq=calendar_version_seq,
+                    calendar_port=calendar_port,
+                )
+            real_evaluated = True
+            return pinned_real
+        return None
 
     bars_by_symbol: dict[str, list[Bar]] = {}
     provenance_by_symbol: dict[str, str] = {}
@@ -85,6 +174,21 @@ def _resolve_universe_bars(
         resolved = resolve_candles_as_bars(session, instrument=inst, timeframe=timeframe)
         if not resolved.bars:
             continue
+        inst_exch = normalize_exchange_code(inst.exchange)
+        binding = _binding_for(inst_exch)
+        _b, issues, _missing = validate_series_calendar(
+            session,
+            resolved.bars,
+            exchange=inst_exch,
+            timeframe=timeframe,
+            calendar_binding=binding,
+            check_missing_sessions=False,
+        )
+        non_session_warn = [i for i in issues if i.startswith("non_trading_session:") or i.startswith("out_of_session_intraday:")]
+        if non_session_warn:
+            raise ValueError(
+                f"Instrument {inst.symbol}@{inst.exchange} has invalid exchange session timestamps: {'; '.join(non_session_warn)}"
+            )
         key = f"{inst.symbol}@{inst.exchange}"
         bars_by_symbol[key] = resolved.bars
         provenance_by_symbol[key] = inst.provenance
@@ -102,22 +206,55 @@ def _resolve_universe_bars(
     bench_bars: list[Bar] | None = None
     bench_symbol: str | None = None
     bench_cas: list[CorporateActionInput] = []
-    if benchmark_instrument_id is not None:
-        bench = session.get(Instrument, benchmark_instrument_id)
-        if bench is None:
-            raise LookupError(f"Benchmark instrument not found: {benchmark_instrument_id}")
-        resolved_bench = resolve_candles_as_bars(session, instrument=bench, timeframe=timeframe)
+    if bench_inst is not None:
+        resolved_bench = resolve_candles_as_bars(session, instrument=bench_inst, timeframe=timeframe)
         if not resolved_bench.bars:
-            raise ValueError(f"Benchmark instrument {bench.symbol}@{bench.exchange} has no '{timeframe}' candles.")
-        bench_symbol = f"{bench.symbol}@{bench.exchange}"
+            raise ValueError(f"Benchmark instrument {bench_inst.symbol}@{bench_inst.exchange} has no '{timeframe}' candles.")
+        b_exch = normalize_exchange_code(bench_inst.exchange)
+        b_binding = _binding_for(b_exch)
+        _b, b_issues, _missing = validate_series_calendar(
+            session,
+            resolved_bench.bars,
+            exchange=b_exch,
+            timeframe=timeframe,
+            calendar_binding=b_binding,
+            check_missing_sessions=False,
+        )
+        bad_b = [i for i in b_issues if i.startswith("non_trading_session:") or i.startswith("out_of_session_intraday:")]
+        if bad_b:
+            raise ValueError(
+                f"Benchmark {bench_inst.symbol}@{bench_inst.exchange} has invalid session timestamps: {'; '.join(bad_b)}"
+            )
+        bench_symbol = f"{bench_inst.symbol}@{bench_inst.exchange}"
         bench_bars = resolved_bench.bars
         bench_cas = to_corporate_action_inputs(
-            list_corporate_actions(session, instrument_id=bench.id)
+            list_corporate_actions(session, instrument_id=bench_inst.id)
         )
         for w in resolved_bench.warnings:
             msg = f"{bench_symbol}: {w}"
             if msg not in source_warnings:
                 source_warnings.append(msg)
+
+    if real_evaluated and pinned_real is not None:
+        cal_seq = pinned_real.version_seq
+        cal_tag = pinned_real.version_tag
+        cal_mode = pinned_real.calendar_mode
+    elif sample_evaluated and sample_binding is not None:
+        cal_seq = None
+        cal_tag = None
+        cal_mode = sample_binding.calendar_mode
+    else:
+        cal_seq = None
+        cal_tag = None
+        cal_mode = CalendarMode.LEGACY_PRE_0007.value
+    is_active_cal, cand_warn = resolve_calendar_active_metadata(
+        session,
+        version_seq=cal_seq,
+        version_tag=cal_tag,
+        calendar_mode=cal_mode,
+    )
+    if cand_warn and cand_warn not in source_warnings:
+        source_warnings.insert(0, cand_warn)
 
     return _ResolvedResearchUniverse(
         bars_by_symbol=bars_by_symbol,
@@ -127,6 +264,37 @@ def _resolve_universe_bars(
         ca_by_symbol=ca_by_symbol,
         bench_cas=bench_cas,
         source_warnings=source_warnings,
+        calendar_version_seq=cal_seq,
+        calendar_version_tag=cal_tag,
+        calendar_mode=cal_mode,
+        is_active_calendar=is_active_cal,
+    )
+
+
+def resolve_research_run_calendar(
+    session: Session,
+    run_id: str,
+    *,
+    cache: CalendarSnapshotCache | None = DEFAULT_CALENDAR_SNAPSHOT_CACHE,
+) -> PinnedExchangeCalendar:
+    """Resolve the exact historical calendar version pinned on a persisted ResearchRun.
+
+    Never silently substitutes the currently active registry version for a historical or
+    pre-0007 ResearchRun.
+    """
+    row = get_research_run(session, run_id)
+    if row.calendar_mode == CalendarMode.SYNTHETIC_SAMPLE.value:
+        return resolve_exchange_calendar(session, exchange="SAMPLE")
+    if row.calendar_mode != CalendarMode.VERIFIED_REGISTRY.value or row.calendar_version_seq is None:
+        raise CalendarCoverageError(
+            f"ResearchRun '{row.id}' has calendar_mode='{row.calendar_mode}' without a pinned verified "
+            "calendar version; refusing to silently substitute active calendar version.",
+            calendar_mode=row.calendar_mode,
+        )
+    return resolve_pinned_real_calendar(
+        session,
+        calendar_version_seq=row.calendar_version_seq,
+        cache=cache,
     )
 
 
@@ -136,10 +304,16 @@ def execute_and_persist_scan(
     filters: MultiStockScanFilters | None = None,
     benchmark_instrument_id: str | None = None,
     save_history: bool = True,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> tuple[MultiStockScanSummary, str | None]:
     flt = filters or MultiStockScanFilters()
     summary = scan_market_universe(
-        session, filters=flt, benchmark_instrument_id=benchmark_instrument_id
+        session,
+        filters=flt,
+        benchmark_instrument_id=benchmark_instrument_id,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
     )
     run_id: str | None = None
     if save_history:
@@ -156,6 +330,9 @@ def execute_and_persist_scan(
             status="completed",
             sample_sufficiency="SUFFICIENT" if summary.matched_instruments > 0 else "INSUFFICIENT_HISTORY",
             trade_count=summary.matched_instruments,
+            calendar_version_seq=summary.calendar_version_seq,
+            calendar_version_tag=summary.calendar_version_tag,
+            calendar_mode=summary.calendar_mode,
             summary_json=json.dumps(
                 {
                     "scanned_instruments": summary.scanned_instruments,
@@ -196,6 +373,8 @@ def execute_and_persist_backtest(
     fundamentals_by_symbol: dict[str, FundamentalSnapshot] | None = None,
     param_overrides: dict[str, object] | None = None,
     adjustment_mode: AdjustmentMode = "split_bonus",
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> tuple[ResearchBacktestResult, str]:
     if adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
         raise ValueError(f"Unsupported adjustment_mode: {adjustment_mode!r}")
@@ -205,6 +384,8 @@ def execute_and_persist_backtest(
         timeframe=timeframe,
         include_sample=include_sample,
         benchmark_instrument_id=benchmark_instrument_id,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
     )
     result = run_research_backtest(
         strategy_code=strategy_code,
@@ -226,22 +407,28 @@ def execute_and_persist_backtest(
         adjustment_mode=adjustment_mode,
         source_warnings=u.source_warnings,
     )
-    m = result.metrics
+    persisted_result = replace(
+        result,
+        calendar_version_seq=u.calendar_version_seq,
+        calendar_version_tag=u.calendar_version_tag,
+        calendar_mode=u.calendar_mode,
+    )
+    m = persisted_result.metrics
     params_payload = dict(param_overrides or {})
     params_payload["adjustment_mode"] = adjustment_mode
     row = ResearchRun(
         run_type="backtest",
-        strategy_code=result.strategy_code,
-        strategy_category=result.strategy_category,
+        strategy_code=persisted_result.strategy_code,
+        strategy_category=persisted_result.strategy_category,
         universe_mode="synthetic_included" if any("synthetic" in v for v in u.provenance_by_symbol.values()) else "real_only",
-        symbols_json=json.dumps(result.symbols),
+        symbols_json=json.dumps(persisted_result.symbols),
         benchmark_symbol=u.bench_symbol,
         timeframe=timeframe,
-        start_date=result.start_date,
-        end_date=result.end_date,
-        initial_cash=money(result.initial_cash),
-        fee_bps=price(result.fee_bps),
-        slippage_bps=price(result.slippage_bps),
+        start_date=persisted_result.start_date,
+        end_date=persisted_result.end_date,
+        initial_cash=money(persisted_result.initial_cash),
+        fee_bps=price(persisted_result.fee_bps),
+        slippage_bps=price(persisted_result.slippage_bps),
         parameters_json=json.dumps(params_payload, default=str),
         status="completed",
         sample_sufficiency=m.sample_sufficiency,
@@ -253,11 +440,14 @@ def execute_and_persist_backtest(
         win_rate_pct=m.win_rate_pct,
         profit_factor=m.profit_factor,
         trade_count=m.trade_count,
-        summary_json=json.dumps(asdict(result), default=str),
+        calendar_version_seq=u.calendar_version_seq,
+        calendar_version_tag=u.calendar_version_tag,
+        calendar_mode=u.calendar_mode,
+        summary_json=json.dumps(asdict(persisted_result), default=str),
     )
     session.add(row)
     session.flush()
-    return result, row.id
+    return replace(persisted_result, is_active_calendar=u.is_active_calendar), row.id
 
 
 def execute_and_persist_walk_forward(
@@ -279,6 +469,8 @@ def execute_and_persist_walk_forward(
     param_candidates: Sequence[dict[str, object]] | None = None,
     fundamentals_by_symbol: dict[str, FundamentalSnapshot] | None = None,
     adjustment_mode: AdjustmentMode = "split_bonus",
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> tuple[WalkForwardResult, str]:
     if adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
         raise ValueError(f"Unsupported adjustment_mode: {adjustment_mode!r}")
@@ -288,6 +480,8 @@ def execute_and_persist_walk_forward(
         timeframe=timeframe,
         include_sample=include_sample,
         benchmark_instrument_id=benchmark_instrument_id,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
     )
     wf = run_walk_forward_validation(
         strategy_code=strategy_code,
@@ -309,16 +503,22 @@ def execute_and_persist_walk_forward(
         source_warnings=u.source_warnings,
     )
     meta = get_research_strategy(strategy_code).metadata
+    persisted_wf = replace(
+        wf,
+        calendar_version_seq=u.calendar_version_seq,
+        calendar_version_tag=u.calendar_version_tag,
+        calendar_mode=u.calendar_mode,
+    )
     row = ResearchRun(
         run_type="walk_forward",
-        strategy_code=wf.strategy_code,
+        strategy_code=persisted_wf.strategy_code,
         strategy_category=meta.research_category,
         universe_mode="synthetic_included" if any("synthetic" in v for v in u.provenance_by_symbol.values()) else "real_only",
-        symbols_json=json.dumps(wf.symbols),
+        symbols_json=json.dumps(persisted_wf.symbols),
         benchmark_symbol=u.bench_symbol,
         timeframe=timeframe,
-        start_date=wf.folds[0].train_start if wf.folds else None,
-        end_date=wf.folds[-1].test_end if wf.folds else None,
+        start_date=persisted_wf.folds[0].train_start if persisted_wf.folds else None,
+        end_date=persisted_wf.folds[-1].test_end if persisted_wf.folds else None,
         initial_cash=money(initial_cash),
         fee_bps=price(fee_bps),
         slippage_bps=price(slippage_bps),
@@ -331,14 +531,17 @@ def execute_and_persist_walk_forward(
             }
         ),
         status="completed",
-        sample_sufficiency=wf.sample_sufficiency,
-        total_return_pct=wf.oos_combined_return_pct,
-        trade_count=sum(f.oos_trades for f in wf.folds),
-        summary_json=json.dumps(asdict(wf), default=str),
+        sample_sufficiency=persisted_wf.sample_sufficiency,
+        total_return_pct=persisted_wf.oos_combined_return_pct,
+        trade_count=sum(f.oos_trades for f in persisted_wf.folds),
+        calendar_version_seq=u.calendar_version_seq,
+        calendar_version_tag=u.calendar_version_tag,
+        calendar_mode=u.calendar_mode,
+        summary_json=json.dumps(asdict(persisted_wf), default=str),
     )
     session.add(row)
     session.flush()
-    return wf, row.id
+    return replace(persisted_wf, is_active_calendar=u.is_active_calendar), row.id
 
 
 def execute_and_persist_comparison(
@@ -358,6 +561,8 @@ def execute_and_persist_comparison(
     max_positions: int = 5,
     fundamentals_by_symbol: dict[str, FundamentalSnapshot] | None = None,
     adjustment_mode: AdjustmentMode = "split_bonus",
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> tuple[StrategyComparisonResult, str]:
     if adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
         raise ValueError(f"Unsupported adjustment_mode: {adjustment_mode!r}")
@@ -367,6 +572,8 @@ def execute_and_persist_comparison(
         timeframe=timeframe,
         include_sample=include_sample,
         benchmark_instrument_id=benchmark_instrument_id,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
     )
     comp = compare_strategies(
         strategy_codes=strategy_codes,
@@ -387,17 +594,23 @@ def execute_and_persist_comparison(
         adjustment_mode=adjustment_mode,
         source_warnings=u.source_warnings,
     )
-    leader = comp.items[0] if comp.items else None
+    persisted_comp = replace(
+        comp,
+        calendar_version_seq=u.calendar_version_seq,
+        calendar_version_tag=u.calendar_version_tag,
+        calendar_mode=u.calendar_mode,
+    )
+    leader = persisted_comp.items[0] if persisted_comp.items else None
     row = ResearchRun(
         run_type="comparison",
-        strategy_code=",".join(c.strategy_code for c in comp.items)[:64],
+        strategy_code=",".join(c.strategy_code for c in persisted_comp.items)[:64],
         strategy_category="Multi-Strategy",
         universe_mode="synthetic_included" if any("synthetic" in v for v in u.provenance_by_symbol.values()) else "real_only",
-        symbols_json=json.dumps(comp.symbols),
+        symbols_json=json.dumps(persisted_comp.symbols),
         benchmark_symbol=u.bench_symbol,
         timeframe=timeframe,
-        start_date=comp.start_date,
-        end_date=comp.end_date,
+        start_date=persisted_comp.start_date,
+        end_date=persisted_comp.end_date,
         initial_cash=money(initial_cash),
         fee_bps=price(fee_bps),
         slippage_bps=price(slippage_bps),
@@ -414,11 +627,14 @@ def execute_and_persist_comparison(
         win_rate_pct=leader.win_rate_pct if leader else None,
         profit_factor=leader.profit_factor if leader else None,
         trade_count=leader.trade_count if leader else 0,
-        summary_json=json.dumps(asdict(comp), default=str),
+        calendar_version_seq=u.calendar_version_seq,
+        calendar_version_tag=u.calendar_version_tag,
+        calendar_mode=u.calendar_mode,
+        summary_json=json.dumps(asdict(persisted_comp), default=str),
     )
     session.add(row)
     session.flush()
-    return comp, row.id
+    return replace(persisted_comp, is_active_calendar=u.is_active_calendar), row.id
 
 
 def list_research_runs(

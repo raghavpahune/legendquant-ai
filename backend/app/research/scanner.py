@@ -9,14 +9,21 @@ from sqlalchemy.orm import Session
 
 from app.core.money import money, price, to_decimal
 from app.market_data.bars import Bar
-from app.market_data.calendar import KNOWN_NSE_BSE_HOLIDAYS, MARKET_TZ
+from app.market_data.calendar import (
+    CalendarMode,
+    ExchangeCalendarPort,
+    INDIAN_EQUITY_EXCHANGES,
+    MARKET_TZ,
+    SyntheticSampleCalendarAdapter,
+    normalize_exchange_code,
+)
 from app.market_data.corporate_actions import (
     AdjustmentMode,
     SUPPORTED_ADJUSTMENT_MODES,
     adjust_bars_for_corporate_actions,
     to_corporate_action_inputs,
 )
-from app.market_data.quality import parse_timestamp, series_issues
+from app.market_data.quality import parse_timestamp
 from app.models.tables import Instrument
 from app.strategies.indicators import (
     atr_decimal,
@@ -117,15 +124,34 @@ class MultiStockScanSummary:
     results: list[MultiStockScanResultItem]
     adjustment_mode: str = "split_bonus"
     warnings: list[str] = field(default_factory=list)
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = CalendarMode.LEGACY_PRE_0007.value
+    is_active_calendar: bool | None = None
 
 
-def _series_issues_for_instrument(inst: Instrument, bars: list[Bar], *, timeframe: str) -> list[str]:
-    holidays = KNOWN_NSE_BSE_HOLIDAYS if inst.exchange in {"NSE", "BSE"} else None
-    return series_issues(
+def _series_issues_for_instrument(
+    session: Session,
+    inst: Instrument,
+    bars: list[Bar],
+    *,
+    timeframe: str,
+    real_binding,
+    sample_binding,
+) -> list[str]:
+    from app.services.market_data import validate_series_calendar
+
+    exch = normalize_exchange_code(inst.exchange)
+    binding = sample_binding if exch == "SAMPLE" else real_binding
+    _b, issues, _missing = validate_series_calendar(
+        session,
         bars,
-        holidays=holidays,
+        exchange=exch,
+        timeframe=timeframe,
+        calendar_binding=binding,
         check_missing_sessions=(timeframe == "1d"),
     )
+    return issues
 
 
 def _date_str(bar_time: str) -> str:
@@ -166,20 +192,81 @@ def scan_market_universe(
     *,
     filters: MultiStockScanFilters | None = None,
     benchmark_instrument_id: str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> MultiStockScanSummary:
     """Scan persisted instruments with transparent indicator calculation, filtering, and ranking.
 
     Missing history or missing market-cap fields stay `None` (`UNAVAILABLE_DATA`) and are
     never fabricated. Synthetic sample securities remain separated unless explicitly requested.
+    Real NSE/BSE instruments validate against one pinned verified calendar version and fail
+    closed when coverage is unverified, partial, or out of horizon.
     """
     flt = filters or MultiStockScanFilters()
     if flt.adjustment_mode not in SUPPORTED_ADJUSTMENT_MODES:
         raise ValueError(f"Unsupported adjustment_mode: {flt.adjustment_mode!r}")
 
+    from app.services.calendar_registry import (
+        PinnedExchangeCalendar,
+        resolve_calendar_active_metadata,
+        resolve_exchange_calendar,
+        resolve_pinned_real_calendar,
+        validate_requested_calendar_version_seq,
+    )
     from app.services.market_data import list_corporate_actions, resolve_candles_as_bars
 
     exch_filter = {e.strip().upper() for e in flt.exchanges if e.strip()}
     sector_filter = {s.strip().lower() for s in flt.sectors if s.strip()}
+    is_sample_only_scope = (
+        exch_filter == {"SAMPLE"}
+        or flt.provenance_mode == "synthetic_sample"
+    )
+    if calendar_version_seq is not None and calendar_port is None:
+        validate_requested_calendar_version_seq(session, calendar_version_seq)
+
+    pinned_real: PinnedExchangeCalendar | None = None
+    sample_binding: PinnedExchangeCalendar | None = None
+    real_evaluated = False
+    sample_evaluated = False
+
+    def _binding_for(exch_name: str, *, mark_evaluated: bool = True) -> PinnedExchangeCalendar:
+        nonlocal pinned_real, sample_binding, real_evaluated, sample_evaluated
+        clean = normalize_exchange_code(exch_name)
+        if clean == "SAMPLE":
+            if mark_evaluated:
+                sample_evaluated = True
+            if sample_binding is None:
+                is_sample_only = (
+                    exch_filter == {"SAMPLE"}
+                    or flt.provenance_mode == "synthetic_sample"
+                )
+                sample_binding = resolve_exchange_calendar(
+                    session,
+                    exchange="SAMPLE",
+                    calendar_version_seq=calendar_version_seq if is_sample_only else None,
+                    calendar_port=(
+                        calendar_port
+                        if isinstance(calendar_port, SyntheticSampleCalendarAdapter)
+                        else None
+                    ),
+                )
+            return sample_binding
+        if mark_evaluated:
+            real_evaluated = True
+        if pinned_real is None:
+            pinned_real = resolve_pinned_real_calendar(
+                session,
+                calendar_version_seq=calendar_version_seq,
+                calendar_port=calendar_port,
+            )
+        return pinned_real
+
+    if calendar_version_seq is not None and is_sample_only_scope:
+        _binding_for("SAMPLE", mark_evaluated=False)
+    elif calendar_version_seq is not None and not is_sample_only_scope:
+        _binding_for("NSE", mark_evaluated=False)
+    elif exch_filter & INDIAN_EQUITY_EXCHANGES:
+        _binding_for("NSE", mark_evaluated=False)
 
     scan_warnings: list[str] = []
     bench_bars: list[Bar] = []
@@ -196,6 +283,20 @@ def scan_market_universe(
             if msg not in scan_warnings:
                 scan_warnings.append(msg)
         if resolved_bench.bars:
+            bench_cal = _binding_for(bench.exchange)
+            bench_issues = _series_issues_for_instrument(
+                session,
+                bench,
+                resolved_bench.bars,
+                timeframe=flt.timeframe,
+                real_binding=bench_cal if bench.exchange != "SAMPLE" else None,
+                sample_binding=bench_cal if bench.exchange == "SAMPLE" else None,
+            )
+            if bench_issues:
+                for w in bench_issues:
+                    msg = f"{bench_symbol}: {w}"
+                    if msg not in scan_warnings:
+                        scan_warnings.append(msg)
             bench_cas = to_corporate_action_inputs(
                 list_corporate_actions(session, instrument_id=bench.id)
             )
@@ -238,7 +339,15 @@ def scan_market_universe(
         if not resolved.bars:
             excluded_empty += 1
             continue
-        raw_issues = _series_issues_for_instrument(inst, resolved.bars, timeframe=flt.timeframe)
+        inst_cal = _binding_for(inst.exchange)
+        raw_issues = _series_issues_for_instrument(
+            session,
+            inst,
+            resolved.bars,
+            timeframe=flt.timeframe,
+            real_binding=inst_cal if inst.exchange != "SAMPLE" else None,
+            sample_binding=inst_cal if inst.exchange == "SAMPLE" else None,
+        )
         inst_cas = to_corporate_action_inputs(list_corporate_actions(session, instrument_id=inst.id))
         adj_res = adjust_bars_for_corporate_actions(
             resolved.bars,
@@ -587,6 +696,27 @@ def scan_market_universe(
             )
         )
 
+    if real_evaluated and pinned_real is not None:
+        cal_seq = pinned_real.version_seq
+        cal_tag = pinned_real.version_tag
+        cal_mode = pinned_real.calendar_mode
+    elif sample_evaluated and sample_binding is not None:
+        cal_seq = None
+        cal_tag = None
+        cal_mode = CalendarMode.SYNTHETIC_SAMPLE.value
+    else:
+        cal_seq = None
+        cal_tag = None
+        cal_mode = CalendarMode.LEGACY_PRE_0007.value
+    is_active_cal, cand_warn = resolve_calendar_active_metadata(
+        session,
+        version_seq=cal_seq,
+        version_tag=cal_tag,
+        calendar_mode=cal_mode,
+    )
+    if cand_warn and cand_warn not in scan_warnings:
+        scan_warnings.insert(0, cand_warn)
+
     return MultiStockScanSummary(
         scanned_instruments=len(candidate_bars),
         matched_instruments=len(ranked),
@@ -597,4 +727,8 @@ def scan_market_universe(
         results=ranked,
         adjustment_mode=flt.adjustment_mode,
         warnings=scan_warnings,
+        calendar_version_seq=cal_seq,
+        calendar_version_tag=cal_tag,
+        calendar_mode=cal_mode,
+        is_active_calendar=is_active_cal,
     )

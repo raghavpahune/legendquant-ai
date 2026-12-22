@@ -14,6 +14,7 @@ from app.execution.costs import DEMO_V1, CostSchedule
 from app.execution.live_disabled import live_order_routing_enabled
 from app.execution.paper.simulator import CompletedTrade, SimOrder, simulate
 from app.market_data.bars import Bar
+from app.market_data.calendar import ExchangeCalendarPort
 from app.market_data.quality import parse_timestamp
 from app.models.tables import Account, Order, Position, RiskDecision, Signal
 from app.risk.engine import RiskLimits, make_signal_id
@@ -23,6 +24,7 @@ from app.services.accounts import (
     get_or_create_demo_account,
 )
 from app.services.audit import record_audit
+from app.services.calendar_registry import resolve_exchange_calendar
 from app.services.exceptions import LiveAccountForbiddenError
 from app.services.executions import record_execution
 from app.services.journal import record_journal_entry
@@ -115,13 +117,27 @@ def run_paper_trading_workflow(
     volume_participation: Decimal = Decimal("1.0"),
     target_fraction: Decimal | None = None,
     holidays: Iterable[date] | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> PaperRunSummary:
     """Validate sample/market bars, simulate, and persist everything in one atomic transaction."""
     if live_order_routing_enabled():
         raise LiveAccountForbiddenError("Live order routing is prohibited.")
 
     with session_scope(session_factory) as session:
-        instrument, ingested_candles = ingest_bars(session, bars, holidays=holidays)
+        instrument, ingested_candles = ingest_bars(
+            session,
+            bars,
+            holidays=holidays,
+            calendar_version_seq=calendar_version_seq,
+            calendar_port=calendar_port,
+        )
+        calendar_binding = resolve_exchange_calendar(
+            session,
+            exchange=instrument.exchange,
+            calendar_version_seq=calendar_version_seq,
+            calendar_port=calendar_port,
+        )
         strategy = ensure_sample_strategy(session)
 
         if account_name is None:
@@ -223,6 +239,7 @@ def run_paper_trading_workflow(
                 reason=event.reason,
                 quantity=event.quantity,
                 potential_loss=Decimal(event.potential_loss),
+                **calendar_binding.provenance_kwargs(),
             )
             decisions_created += 1
             decision_by_time[event.signal_time] = dec_row
@@ -265,6 +282,7 @@ def run_paper_trading_workflow(
                     status=sim_order.status if sim_order.status in {"rejected", "expired"} else "pending",
                     reason=sim_order.reason,
                     idempotency_key=idem_key,
+                    **calendar_binding.provenance_kwargs(),
                 )
                 orders_created += 1
 
@@ -281,6 +299,7 @@ def run_paper_trading_workflow(
                         slippage=slip_val,
                         filled_at=sim_order.fill_time,
                         reason=sim_order.reason,
+                        **calendar_binding.provenance_kwargs(),
                     )
                     executions_created += 1
 
@@ -334,6 +353,7 @@ def run_paper_trading_workflow(
                     status="pending",
                     reason=sim_order.reason,
                     idempotency_key=idem_key,
+                    **calendar_binding.provenance_kwargs(),
                 )
                 orders_created += 1
 
@@ -350,6 +370,7 @@ def run_paper_trading_workflow(
                         slippage=slip_val,
                         filled_at=sim_order.fill_time,
                         reason=sim_order.reason,
+                        **calendar_binding.provenance_kwargs(),
                     )
                     executions_created += 1
 
@@ -405,6 +426,7 @@ def run_paper_trading_workflow(
                         explanation=matched_trade.explanation,
                         fee_schedule=matched_trade.fee_schedule,
                         data_source=source,
+                        **calendar_binding.provenance_kwargs(),
                     )
                     journals_created += 1
 

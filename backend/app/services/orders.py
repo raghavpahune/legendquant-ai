@@ -11,6 +11,7 @@ from app.core.money import price
 from app.execution.live_disabled import live_order_routing_enabled
 from app.market_data.quality import parse_timestamp
 from app.models.tables import Account, Order, RiskDecision
+from app.services.calendar_registry import normalize_calendar_provenance
 from app.services.exceptions import DuplicateOrderError, LiveAccountForbiddenError
 
 
@@ -43,6 +44,9 @@ def create_order(
     reason: str = "",
     idempotency_key: str | None = None,
     submitted_at: datetime | str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_version_tag: str | None = None,
+    calendar_mode: str = "legacy_pre_0007",
 ) -> Order:
     if live_order_routing_enabled():
         raise LiveAccountForbiddenError("Live order routing must remain disabled.")
@@ -79,6 +83,12 @@ def create_order(
                 f"Duplicate order blocked for account={account_id}, key={idempotency_key}"
             )
 
+    cal_seq, cal_tag, cal_mode = normalize_calendar_provenance(
+        calendar_version_seq=calendar_version_seq,
+        calendar_version_tag=calendar_version_tag,
+        calendar_mode=calendar_mode,
+    )
+
     order = Order(
         account_id=account_id,
         instrument_id=instrument_id,
@@ -96,6 +106,9 @@ def create_order(
         status=status.strip().lower(),
         reason=reason.strip(),
         idempotency_key=idempotency_key,
+        calendar_version_seq=cal_seq,
+        calendar_version_tag=cal_tag,
+        calendar_mode=cal_mode,
         **(
             {"submitted_at": _normalize_optional_utc(submitted_at)}
             if submitted_at is not None

@@ -13,6 +13,7 @@ from app import __version__
 from app.api.routers import (
     accounts,
     backtests,
+    calendar,
     health,
     instruments,
     journal,
@@ -29,6 +30,16 @@ from app.api.security import SecurityAndRateLimitMiddleware, SlidingWindowRateLi
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, redact_text
 from app.database.session import create_schema, make_engine, make_session_factory
+from app.market_data.calendar import (
+    CalendarConcurrencyError,
+    CalendarCoverageError,
+    CalendarDomainError,
+    RegistryNoActiveVersionError,
+    RegistryUnavailableError,
+    SessionWindowUnverifiedError,
+    SyntheticCalendarIsolationError,
+    UnverifiedCalendarHorizonError,
+)
 from app.market_data.providers import (
     MarketDataProviderError,
     ProviderNotConfiguredError,
@@ -113,10 +124,87 @@ def create_app(
     app.add_middleware(SecurityAndRateLimitMiddleware, limiter=limiter)
 
     def _safe_error_detail(exc: Exception) -> str:
-        secrets = list(resolved_settings.sensitive_secrets())
+        secrets = [db_url, *resolved_settings.sensitive_secrets()]
         if resolved_settings.api_token:
             secrets.append(resolved_settings.api_token)
         return redact_text(str(exc), secrets)
+
+    def _sanitize_value(val: object) -> object:
+        if isinstance(val, str):
+            secrets = [db_url, *resolved_settings.sensitive_secrets()]
+            if resolved_settings.api_token:
+                secrets.append(resolved_settings.api_token)
+            return redact_text(val, secrets)
+        if isinstance(val, dict):
+            return {str(k): _sanitize_value(v) for k, v in val.items()}
+        if isinstance(val, list):
+            return [_sanitize_value(v) for v in val]
+        return val
+
+    def _calendar_http_status(exc: CalendarDomainError) -> int:
+        if isinstance(exc, SyntheticCalendarIsolationError):
+            return 400
+        if isinstance(exc, CalendarConcurrencyError):
+            return 409
+        if isinstance(exc, RegistryNoActiveVersionError):
+            if exc.error_code == "calendar_version_not_found":
+                return 404
+            return 503
+        if isinstance(exc, RegistryUnavailableError):
+            return 503
+        if isinstance(
+            exc,
+            (
+                UnverifiedCalendarHorizonError,
+                SessionWindowUnverifiedError,
+                CalendarCoverageError,
+            ),
+        ):
+            return 422
+        if exc.error_code == "calendar_immutability_violation":
+            return 409
+        return 400
+
+    @app.exception_handler(UnverifiedCalendarHorizonError)
+    @app.exception_handler(SessionWindowUnverifiedError)
+    @app.exception_handler(CalendarCoverageError)
+    @app.exception_handler(RegistryNoActiveVersionError)
+    @app.exception_handler(RegistryUnavailableError)
+    @app.exception_handler(CalendarConcurrencyError)
+    @app.exception_handler(SyntheticCalendarIsolationError)
+    @app.exception_handler(CalendarDomainError)
+    async def _handle_calendar_domain_error(
+        _request: Request, exc: CalendarDomainError
+    ):
+        status_code = _calendar_http_status(exc)
+        raw_payload = exc.to_payload()
+        # Never expose raw database driver/SQL/connection strings on infrastructure unavailability
+        if isinstance(exc, RegistryUnavailableError) and not isinstance(
+            exc, RegistryNoActiveVersionError
+        ):
+            logger.warning("Calendar registry unavailable: %s", _safe_error_detail(exc))
+            detail = "Exchange calendar registry service is temporarily unavailable."
+            safe_details: dict[str, object] = {}
+        else:
+            detail = _safe_error_detail(exc)
+            sanitized_details = _sanitize_value(raw_payload.get("details") or {})
+            safe_details = sanitized_details if isinstance(sanitized_details, dict) else {}
+
+        return JSONResponse(
+            status_code=status_code,
+            content={
+                "detail": detail,
+                "error_code": raw_payload.get("error_code"),
+                "exchange": raw_payload.get("exchange"),
+                "session_date": raw_payload.get("session_date"),
+                "year": raw_payload.get("year"),
+                "version_seq": raw_payload.get("version_seq"),
+                "version_tag": raw_payload.get("version_tag"),
+                "coverage_status": raw_payload.get("coverage_status"),
+                "calendar_mode": raw_payload.get("calendar_mode"),
+                "details": safe_details,
+            },
+        )
 
     @app.exception_handler(ProviderNotConfiguredError)
     async def _handle_provider_unconfigured(
@@ -175,6 +263,7 @@ def create_app(
 
     for router in (
         health.router,
+        calendar.router,
         accounts.router,
         instruments.router,
         market_data.router,

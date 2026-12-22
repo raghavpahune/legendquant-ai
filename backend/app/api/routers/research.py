@@ -33,9 +33,11 @@ from app.services import (
     execute_and_persist_comparison,
     execute_and_persist_scan,
     execute_and_persist_walk_forward,
+    get_active_calendar_version_seq_safe,
     get_research_run,
     list_research_runs,
     list_strategy_historical_performance,
+    resolve_calendar_active_metadata,
 )
 from app.strategies.framework import FundamentalSnapshot
 
@@ -130,6 +132,7 @@ def run_multi_stock_scanner(
         filters=flt,
         benchmark_instrument_id=req.benchmark_instrument_id,
         save_history=req.save_history,
+        calendar_version_seq=req.calendar_version_seq,
     )
     return MultiStockScanSummaryResponse(
         run_id=run_id,
@@ -150,6 +153,10 @@ def run_multi_stock_scanner(
         ],
         adjustment_mode=summary.adjustment_mode,
         warnings=summary.warnings,
+        calendar_version_seq=summary.calendar_version_seq,
+        calendar_version_tag=summary.calendar_version_tag,
+        calendar_mode=summary.calendar_mode,
+        is_active_calendar=summary.is_active_calendar,
     )
 
 
@@ -174,6 +181,7 @@ def run_quantitative_backtest(
         max_positions=payload.max_positions,
         fundamentals_by_symbol=_convert_fundamentals(payload.fundamentals_by_symbol),
         adjustment_mode=payload.adjustment_mode,
+        calendar_version_seq=payload.calendar_version_seq,
     )
     return ResearchBacktestResponse(
         run_id=run_id,
@@ -204,6 +212,10 @@ def run_quantitative_backtest(
         position_adjustments=[
             PositionContinuityEventResponse(**p.__dict__) for p in res.position_adjustments
         ],
+        calendar_version_seq=res.calendar_version_seq,
+        calendar_version_tag=res.calendar_version_tag,
+        calendar_mode=res.calendar_mode,
+        is_active_calendar=res.is_active_calendar,
     )
 
 
@@ -229,6 +241,7 @@ def run_walk_forward(
         max_positions=payload.max_positions,
         fundamentals_by_symbol=_convert_fundamentals(payload.fundamentals_by_symbol),
         adjustment_mode=payload.adjustment_mode,
+        calendar_version_seq=payload.calendar_version_seq,
     )
     return WalkForwardResponse(
         run_id=run_id,
@@ -247,6 +260,10 @@ def run_walk_forward(
         sample_sufficiency=wf.sample_sufficiency,
         warnings=wf.warnings,
         adjustment_mode=wf.adjustment_mode,
+        calendar_version_seq=wf.calendar_version_seq,
+        calendar_version_tag=wf.calendar_version_tag,
+        calendar_mode=wf.calendar_mode,
+        is_active_calendar=wf.is_active_calendar,
     )
 
 
@@ -271,6 +288,7 @@ def run_strategy_comparison(
         max_positions=payload.max_positions,
         fundamentals_by_symbol=_convert_fundamentals(payload.fundamentals_by_symbol),
         adjustment_mode=payload.adjustment_mode,
+        calendar_version_seq=payload.calendar_version_seq,
     )
     return StrategyComparisonResponse(
         run_id=run_id,
@@ -282,7 +300,28 @@ def run_strategy_comparison(
         items=[StrategyComparisonItemResponse(**item.__dict__) for item in comp.items],
         warnings=comp.warnings,
         adjustment_mode=comp.adjustment_mode,
+        calendar_version_seq=comp.calendar_version_seq,
+        calendar_version_tag=comp.calendar_version_tag,
+        calendar_mode=comp.calendar_mode,
+        is_active_calendar=comp.is_active_calendar,
     )
+
+
+def _with_dynamic_active_calendar(
+    session: Session,
+    item: ResearchRunSummaryResponse | ResearchRunDetailResponse,
+    *,
+    active_version_seq: int | None,
+):
+    is_active_cal, _ = resolve_calendar_active_metadata(
+        session,
+        version_seq=item.calendar_version_seq,
+        version_tag=item.calendar_version_tag,
+        calendar_mode=item.calendar_mode,
+        include_warning=False,
+        active_version_seq=active_version_seq,
+    )
+    return item.model_copy(update={"is_active_calendar": is_active_cal})
 
 
 @router.get("/runs", response_model=list[ResearchRunSummaryResponse])
@@ -293,7 +332,15 @@ def get_research_history(
     session: Session = Depends(get_db_session),
 ) -> list[ResearchRunSummaryResponse]:
     rows = list_research_runs(session, run_type=run_type, strategy_code=strategy_code, limit=limit)
-    return [ResearchRunSummaryResponse.model_validate(row) for row in rows]
+    active_seq = get_active_calendar_version_seq_safe(session)
+    return [
+        _with_dynamic_active_calendar(
+            session,
+            ResearchRunSummaryResponse.model_validate(row),
+            active_version_seq=active_seq,
+        )
+        for row in rows
+    ]
 
 
 @router.get("/runs/{run_id}", response_model=ResearchRunDetailResponse)
@@ -302,4 +349,9 @@ def get_research_run_detail(
     session: Session = Depends(get_db_session),
 ) -> ResearchRunDetailResponse:
     row = get_research_run(session, run_id)
-    return ResearchRunDetailResponse.model_validate(row)
+    active_seq = get_active_calendar_version_seq_safe(session)
+    return _with_dynamic_active_calendar(
+        session,
+        ResearchRunDetailResponse.model_validate(row),
+        active_version_seq=active_seq,
+    )

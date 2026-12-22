@@ -16,6 +16,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -23,11 +24,13 @@ from sqlalchemy import (
     Text,
     TypeDecorator,
     UniqueConstraint,
+    event,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.market_data.calendar import CalendarDomainError
 
 
 def _id() -> str:
@@ -73,6 +76,20 @@ PRICE_NUMERIC = Numeric(18, 4, asdecimal=True)
 MONEY_NUMERIC = Numeric(18, 2, asdecimal=True)
 FRACTION_NUMERIC = Numeric(10, 6, asdecimal=True)
 ENTITLEMENT_NUMERIC = Numeric(18, 6, asdecimal=True)
+
+
+def _cal_provenance_constraints(prefix: str) -> tuple[CheckConstraint, CheckConstraint]:
+    return (
+        CheckConstraint(
+            "calendar_mode IN ('verified_registry', 'synthetic_sample', 'legacy_pre_0007')",
+            name=f"ck_{prefix}_cal_mode",
+        ),
+        CheckConstraint(
+            "(calendar_mode != 'verified_registry') OR "
+            "(calendar_version_seq IS NOT NULL AND calendar_version_tag IS NOT NULL)",
+            name=f"ck_{prefix}_cal_ver",
+        ),
+    )
 
 
 class Instrument(Base):
@@ -165,6 +182,7 @@ class MarketDataIngestionLog(Base):
         CheckConstraint("bars_skipped_duplicate >= 0", name="ck_ingestion_logs_dup_nonneg"),
         CheckConstraint("missing_sessions_count >= 0", name="ck_ingestion_logs_miss_nonneg"),
         CheckConstraint("invalid_bars_count >= 0", name="ck_ingestion_logs_inv_nonneg"),
+        *_cal_provenance_constraints("mdl"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -181,6 +199,13 @@ class MarketDataIngestionLog(Base):
     missing_sessions_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     invalid_bars_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    calendar_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    calendar_version_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_pre_0007", server_default="legacy_pre_0007"
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
 
@@ -313,6 +338,7 @@ class RiskDecision(Base):
         CheckConstraint("verdict IN ('approved', 'rejected')", name="ck_risk_decisions_verdict"),
         CheckConstraint("quantity >= 0", name="ck_risk_decisions_qty"),
         CheckConstraint("potential_loss >= 0", name="ck_risk_decisions_pot_loss"),
+        *_cal_provenance_constraints("rdec"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -323,6 +349,13 @@ class RiskDecision(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     potential_loss: Mapped[Decimal] = mapped_column(
         MONEY_NUMERIC, nullable=False, default=Decimal("0.00")
+    )
+    calendar_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    calendar_version_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_pre_0007", server_default="legacy_pre_0007"
     )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
@@ -349,6 +382,7 @@ class Order(Base):
             "side = 'sell' OR risk_decision_id IS NOT NULL",
             name="ck_orders_buy_requires_risk_decision",
         ),
+        *_cal_provenance_constraints("ord"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -370,6 +404,13 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    calendar_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    calendar_version_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_pre_0007", server_default="legacy_pre_0007"
+    )
     submitted_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
 
@@ -380,6 +421,7 @@ class Execution(Base):
         CheckConstraint("price > 0", name="ck_executions_price_pos"),
         CheckConstraint("fees >= 0", name="ck_executions_fees_nonneg"),
         CheckConstraint("slippage >= 0", name="ck_executions_slippage_nonneg"),
+        *_cal_provenance_constraints("exec"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -388,6 +430,13 @@ class Execution(Base):
     price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
     fees: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
     slippage: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
+    calendar_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    calendar_version_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_pre_0007", server_default="legacy_pre_0007"
+    )
     filled_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
 
 
@@ -505,6 +554,7 @@ class JournalEntry(Base):
         CheckConstraint("quantity > 0", name="ck_journal_qty_pos"),
         CheckConstraint("fees >= 0", name="ck_journal_fees_nonneg"),
         CheckConstraint("slippage >= 0", name="ck_journal_slippage_nonneg"),
+        *_cal_provenance_constraints("jrn"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -531,6 +581,13 @@ class JournalEntry(Base):
     fee_schedule: Mapped[str] = mapped_column(String(32), nullable=False)
     model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     data_source: Mapped[str] = mapped_column(String(64), nullable=False)
+    calendar_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    calendar_version_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_pre_0007", server_default="legacy_pre_0007"
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
 
@@ -557,6 +614,7 @@ class ResearchRun(Base):
         CheckConstraint("fee_bps >= 0 AND slippage_bps >= 0", name="ck_research_runs_costs_nonneg"),
         CheckConstraint("trade_count >= 0", name="ck_research_runs_trade_count_nonneg"),
         Index("ix_research_runs_type_created", "run_type", "created_at"),
+        *_cal_provenance_constraints("rr"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -584,6 +642,13 @@ class ResearchRun(Base):
     profit_factor: Mapped[Decimal | None] = mapped_column(PRICE_NUMERIC, nullable=True)
     trade_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     summary_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    calendar_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    calendar_version_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_pre_0007", server_default="legacy_pre_0007"
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
 
 
@@ -609,6 +674,7 @@ class DailyRiskSession(Base):
             name="ck_drs_risk_status",
         ),
         CheckConstraint("orders_count >= 0", name="ck_drs_orders_nonneg"),
+        *_cal_provenance_constraints("drs"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -648,6 +714,13 @@ class DailyRiskSession(Base):
         String(32), nullable=False, default="within_limits", server_default="within_limits"
     )
     orders_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    calendar_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    calendar_version_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_pre_0007", server_default="legacy_pre_0007"
+    )
     initialized_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
     last_calculated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, default=_now, onupdate=_now
@@ -677,3 +750,305 @@ class DailyRiskPositionBaseline(Base):
     start_mark_price: Mapped[Decimal] = mapped_column(PRICE_NUMERIC, nullable=False)
     start_market_value: Mapped[Decimal] = mapped_column(MONEY_NUMERIC, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class CalendarRegistryVersion(Base):
+    """Immutable version snapshot metadata for the persisted NSE/BSE exchange calendar registry."""
+
+    __tablename__ = "calendar_registry_versions"
+    __table_args__ = (
+        CheckConstraint("version_seq >= 1", name="ck_crv_seq_pos"),
+        CheckConstraint("length(manifest_sha256) = 64", name="ck_crv_manifest_sha256_len"),
+        CheckConstraint(
+            "parent_version_seq IS NULL OR parent_version_seq < version_seq",
+            name="ck_crv_parent_lt_seq",
+        ),
+        CheckConstraint(
+            "rollback_of_version_seq IS NULL OR rollback_of_version_seq < version_seq",
+            name="ck_crv_rollback_lt_seq",
+        ),
+    )
+
+    version_seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    version_tag: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    manifest_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    parent_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    rollback_of_version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True
+    )
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_summary: Mapped[str] = mapped_column(
+        String(256), nullable=False, default="", server_default=""
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class CalendarRegistryState(Base):
+    """Single-row active version pointer for cross-process calendar resolution."""
+
+    __tablename__ = "calendar_registry_state"
+    __table_args__ = (
+        CheckConstraint("singleton_id = 1", name="ck_cal_state_singleton"),
+    )
+
+    singleton_id: Mapped[int] = mapped_column(
+        Integer, primary_key=True, autoincrement=False, default=1, server_default="1"
+    )
+    active_version_seq: Mapped[int] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=False, index=True
+    )
+    activated_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    activated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+    activation_reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
+
+
+class CalendarSessionOverride(Base):
+    """Immutable session override claim (closure, Muhurat, weekend special session, or unverified window)."""
+
+    __tablename__ = "exchange_session_overrides"
+    __table_args__ = (
+        UniqueConstraint("id", "exchange", "session_date", name="uq_eso_id_exch_date"),
+        Index("ix_eso_exch_date", "exchange", "session_date"),
+        Index("ix_eso_ver_status", "verification_status", "exchange"),
+        CheckConstraint("exchange IN ('NSE', 'BSE')", name="ck_eso_real_exchange"),
+        CheckConstraint(
+            "session_type IN ('normal', 'closed_holiday', 'weekend_closed', 'special_weekend', 'muhurat', 'unverified_window')",
+            name="ck_eso_session_type",
+        ),
+        CheckConstraint("is_open IN (0, 1)", name="ck_eso_is_open"),
+        CheckConstraint(
+            "verification_status IN ('verified', 'unverified')",
+            name="ck_eso_ver_status",
+        ),
+        CheckConstraint(
+            "session_type != 'unverified_window' OR (is_open = 1 AND verification_status = 'unverified')",
+            name="ck_eso_unverified_window_rule",
+        ),
+        CheckConstraint(
+            "source_sha256 IS NULL OR length(source_sha256) = 64",
+            name="ck_eso_sha256_len",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    introduced_in_version_seq: Mapped[int] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=False, index=True
+    )
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    session_date: Mapped[date] = mapped_column(Date, nullable=False)
+    session_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    is_open: Mapped[int] = mapped_column(Integer, nullable=False)
+    verification_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    circular_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_publication_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evidence_notes: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
+    verified_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class CalendarSessionWindow(Base):
+    """Immutable Asia/Kolkata intraday session window linked to an exchange session override."""
+
+    __tablename__ = "exchange_session_windows"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["override_id", "exchange", "session_date"],
+            [
+                "exchange_session_overrides.id",
+                "exchange_session_overrides.exchange",
+                "exchange_session_overrides.session_date",
+            ],
+            name="fk_esw_override_exch_date",
+        ),
+        UniqueConstraint("override_id", "window_seq", name="uq_esw_override_seq"),
+        Index("ix_esw_exch_date", "exchange", "session_date"),
+        CheckConstraint("exchange IN ('NSE', 'BSE')", name="ck_esw_real_exchange"),
+        CheckConstraint("window_seq >= 1", name="ck_esw_seq_pos"),
+        CheckConstraint(
+            "window_type IN ('block_deal', 'pre_open', 'normal', 'closing', 'post_close')",
+            name="ck_esw_window_type",
+        ),
+        CheckConstraint(
+            "length(open_time_ist) = 8 AND length(close_time_ist) = 8 AND open_time_ist < close_time_ist",
+            name="ck_esw_time_order",
+        ),
+        CheckConstraint(
+            "session_site IS NULL OR session_site IN ('PR', 'DR')",
+            name="ck_esw_site",
+        ),
+        CheckConstraint(
+            "verification_status IN ('verified', 'unverified')",
+            name="ck_esw_ver_status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    override_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    introduced_in_version_seq: Mapped[int] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=False, index=True
+    )
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    session_date: Mapped[date] = mapped_column(Date, nullable=False)
+    window_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    window_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    open_time_ist: Mapped[str] = mapped_column(String(8), nullable=False)
+    close_time_ist: Mapped[str] = mapped_column(String(8), nullable=False)
+    session_site: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    verification_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class CalendarVersionOverride(Base):
+    """Immutable version-snapshot override membership and supersession lineage."""
+
+    __tablename__ = "calendar_version_overrides"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["override_id", "exchange", "session_date"],
+            [
+                "exchange_session_overrides.id",
+                "exchange_session_overrides.exchange",
+                "exchange_session_overrides.session_date",
+            ],
+            name="fk_cvo_override_exch_date",
+        ),
+        UniqueConstraint("version_seq", "override_id", name="uq_cvo_ver_override"),
+        UniqueConstraint("version_seq", "exchange", "session_date", name="uq_cvo_ver_exch_date"),
+        Index("ix_cvo_ver_exch_date", "version_seq", "exchange", "session_date"),
+        CheckConstraint("exchange IN ('NSE', 'BSE')", name="ck_cvo_real_exchange"),
+        CheckConstraint(
+            "supersedes_override_id IS NULL OR supersedes_override_id != override_id",
+            name="ck_cvo_no_self_supersede",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    version_seq: Mapped[int] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=False, index=True
+    )
+    override_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    session_date: Mapped[date] = mapped_column(Date, nullable=False)
+    supersedes_override_id: Mapped[str | None] = mapped_column(
+        ForeignKey("exchange_session_overrides.id"), nullable=True
+    )
+    change_reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class ExchangeCalendarCoverage(Base):
+    """Immutable per-version, per-exchange, per-year coverage status and attestation."""
+
+    __tablename__ = "exchange_calendar_coverage"
+    __table_args__ = (
+        UniqueConstraint("version_seq", "exchange", "year", name="uq_ecc_ver_exch_year"),
+        Index("ix_ecc_ver_exch", "version_seq", "exchange"),
+        CheckConstraint("exchange IN ('NSE', 'BSE')", name="ck_ecc_real_exchange"),
+        CheckConstraint("year >= 1990 AND year <= 2100", name="ck_ecc_year_bounds"),
+        CheckConstraint(
+            "coverage_status IN ('unverified', 'partial', 'complete')",
+            name="ck_ecc_status",
+        ),
+        CheckConstraint(
+            "(coverage_start_date IS NULL AND coverage_end_date IS NULL) OR "
+            "(coverage_start_date IS NOT NULL AND coverage_end_date IS NOT NULL AND coverage_start_date <= coverage_end_date)",
+            name="ck_ecc_date_bounds",
+        ),
+        CheckConstraint(
+            "annual_source_sha256 IS NULL OR length(annual_source_sha256) = 64",
+            name="ck_ecc_sha256_len",
+        ),
+        CheckConstraint(
+            "coverage_status != 'complete' OR ("
+            "coverage_start_date IS NOT NULL AND coverage_end_date IS NOT NULL "
+            "AND annual_circular_id IS NOT NULL AND length(annual_circular_id) > 0 "
+            "AND annual_source_sha256 IS NOT NULL AND length(annual_source_sha256) = 64 "
+            "AND verified_by IS NOT NULL AND length(verified_by) > 0 "
+            "AND verified_at IS NOT NULL"
+            ")",
+            name="ck_ecc_complete_attestation",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    version_seq: Mapped[int] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=False, index=True
+    )
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    coverage_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    coverage_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    coverage_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    annual_circular_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    annual_source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    annual_source_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verified_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+class CalendarRegistryAuditLog(Base):
+    """Append-only audit trail of registry version creation, activation, rollback, and changes."""
+
+    __tablename__ = "calendar_registry_audit_logs"
+    __table_args__ = (
+        Index("ix_cal_audit_created", "created_at"),
+        CheckConstraint(
+            "action IN ('version_created', 'version_activated', 'version_rollback', "
+            "'override_recorded', 'coverage_updated', 'seed_initialized')",
+            name="ck_cal_audit_action",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    version_seq: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_registry_versions.version_seq"), nullable=True, index=True
+    )
+    actor: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(48), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_now)
+
+
+def _reject_orm_update(_mapper, _connection, target) -> None:
+    raise CalendarDomainError(
+        f"ORM UPDATE forbidden on immutable calendar registry model {type(target).__name__}.",
+        error_code="calendar_immutability_violation",
+    )
+
+
+def _reject_orm_delete(_mapper, _connection, target) -> None:
+    raise CalendarDomainError(
+        f"ORM DELETE forbidden on calendar registry model {type(target).__name__}.",
+        error_code="calendar_immutability_violation",
+    )
+
+
+for _imm_cls in (
+    CalendarRegistryVersion,
+    CalendarSessionOverride,
+    CalendarSessionWindow,
+    CalendarVersionOverride,
+    ExchangeCalendarCoverage,
+    CalendarRegistryAuditLog,
+):
+    event.listen(_imm_cls, "before_update", _reject_orm_update)
+    event.listen(_imm_cls, "before_delete", _reject_orm_delete)
+
+event.listen(CalendarRegistryState, "before_delete", _reject_orm_delete)

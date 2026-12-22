@@ -33,6 +33,7 @@ def create_paper_account(
     account_type: str = "user_paper",
     is_paper: int = 1,
     limits: RiskLimits | None = None,
+    exchange: str | None = None,
 ) -> tuple[Account, RiskLimit]:
     if is_paper != 1:
         raise LiveAccountForbiddenError("Live accounts are prohibited; only paper accounts (is_paper=1) are allowed.")
@@ -74,7 +75,20 @@ def create_paper_account(
 
     from app.services.daily_risk import ensure_daily_risk_session
 
-    ensure_daily_risk_session(session, account_id=account.id, refresh_existing=False)
+    if account_type == "synthetic_demo":
+        ensure_daily_risk_session(
+            session,
+            account_id=account.id,
+            exchange=exchange or "SAMPLE",
+            refresh_existing=False,
+        )
+    elif exchange is not None:
+        ensure_daily_risk_session(
+            session,
+            account_id=account.id,
+            exchange=exchange,
+            refresh_existing=False,
+        )
 
     record_audit(
         session,
@@ -202,7 +216,12 @@ def reset_demo_account(
 
     from app.services.daily_risk import ensure_daily_risk_session
 
-    ensure_daily_risk_session(session, account_id=account.id, refresh_existing=False)
+    ensure_daily_risk_session(
+        session,
+        account_id=account.id,
+        exchange="SAMPLE",
+        refresh_existing=False,
+    )
 
     record_audit(
         session,

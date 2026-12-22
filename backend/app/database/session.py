@@ -9,6 +9,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.database.base import Base
+from app.database.calendar_triggers import install_calendar_immutability_triggers
 from app.models import tables as _tables  # noqa: F401  (register metadata)
 
 
@@ -30,13 +31,17 @@ def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
         dbapi_connection.isolation_level = None
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
 
 
 @event.listens_for(Engine, "begin")
 def _emit_sqlite_begin(conn) -> None:
     if conn.dialect.name == "sqlite":
-        conn.exec_driver_sql("BEGIN")
+        if conn.get_execution_options().get("sqlite_immediate", False):
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            conn.exec_driver_sql("BEGIN")
 
 
 def make_engine(url: str) -> Engine:
@@ -50,10 +55,16 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
 
 
 @contextmanager
-def session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+def _session_tx(
+    session_factory: sessionmaker[Session],
+    *,
+    sqlite_immediate: bool = False,
+) -> Iterator[Session]:
     """Provide an atomic transactional scope with explicit commit/rollback."""
     session = session_factory()
     try:
+        if sqlite_immediate and getattr(session.get_bind().dialect, "name", "") == "sqlite":
+            session.connection(execution_options={"sqlite_immediate": True})
         yield session
         session.commit()
     except Exception:
@@ -63,5 +74,20 @@ def session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
         session.close()
 
 
+@contextmanager
+def session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+    """Provide an atomic transactional scope with explicit commit/rollback."""
+    with _session_tx(session_factory, sqlite_immediate=False) as session:
+        yield session
+
+
+@contextmanager
+def immediate_session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+    """Provide a write-serialized transactional scope (BEGIN IMMEDIATE on SQLite)."""
+    with _session_tx(session_factory, sqlite_immediate=True) as session:
+        yield session
+
+
 def create_schema(engine: Engine) -> None:
     Base.metadata.create_all(engine)
+    install_calendar_immutability_triggers(engine)

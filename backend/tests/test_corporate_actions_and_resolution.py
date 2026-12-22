@@ -47,6 +47,7 @@ from app.services import (
     resolve_latest_bar,
 )
 from app.services.exceptions import ProvenanceMismatchError
+from calendar_test_helpers import seed_test_verified_calendar
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,6 +60,7 @@ def _setup_factory(tmp_path: Path, name: str = "phase4g1a.db"):
     cfg.set_main_option("sqlalchemy.url", db_url)
     command.upgrade(cfg, "head")
     engine = make_engine(db_url)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
     return db_url, engine, make_session_factory(engine)
 
 
@@ -725,7 +727,11 @@ def test_db_position_continuity_fractional_entitlement_and_idempotency(tmp_path:
             assert len(history) == 1
 
             sell_ord = close_open_position(
-                session, position_id=pos_id, fill_price=Decimal("1080.0000"), exit_reason="target_hit"
+                session,
+                position_id=pos_id,
+                fill_price=Decimal("1080.0000"),
+                fill_time=datetime(2024, 2, 20, 15, 0, tzinfo=MARKET_TZ),
+                exit_reason="target_hit",
             )
             assert sell_ord.filled_quantity == 16
             journal = session.scalar(select(JournalEntry).where(JournalEntry.position_id == pos_id))
@@ -760,6 +766,7 @@ def test_api_phase4g1a_candles_scanner_backtest_portfolio_and_reconcile(tmp_path
     settings = Settings(database_url=db_url, api_token="phase4g1a-api-token")
     engine = make_engine(db_url)
     app = create_app(settings=settings, engine=engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
     headers = {"Authorization": "Bearer phase4g1a-api-token"}
 
     try:

@@ -201,6 +201,10 @@ export interface InstrumentCoverageItem {
   latest_action_date: string | null;
   last_ingested_at: string | null;
   last_ingestion_status: string | null;
+  calendar_version_seq?: number | null;
+  calendar_version_tag?: string | null;
+  calendar_mode?: string;
+  is_active_calendar?: boolean | null;
 }
 
 export type AdjustmentMode = 'unadjusted' | 'split_bonus' | 'split_bonus_dividend';
@@ -243,6 +247,10 @@ export interface InstrumentScanItem {
   bullish_signal: boolean;
   exit_signal: boolean;
   data_issues: string[];
+  calendar_version_seq?: number | null;
+  calendar_version_tag?: string | null;
+  calendar_mode?: string;
+  is_active_calendar?: boolean | null;
 }
 
 export interface StrategyDefinition {
@@ -594,6 +602,7 @@ export interface MultiStockScanPayload {
   sort_by?: 'score' | 'rs_return' | 'relative_volume' | 'change_pct' | 'close';
   adjustment_mode?: AdjustmentMode;
   save_history?: boolean;
+  calendar_version_seq?: number | null;
 }
 
 export interface ScoreComponent {
@@ -658,6 +667,10 @@ export interface MultiStockScanSummary {
   results: MultiStockScanItem[];
   adjustment_mode?: AdjustmentMode | string;
   warnings?: string[];
+  calendar_version_seq?: number | null;
+  calendar_version_tag?: string | null;
+  calendar_mode?: string;
+  is_active_calendar?: boolean | null;
 }
 
 export interface EquityPoint {
@@ -734,6 +747,7 @@ export interface ResearchBacktestPayload {
   volume_participation?: string;
   max_positions?: number;
   adjustment_mode?: AdjustmentMode;
+  calendar_version_seq?: number | null;
 }
 
 export interface ResearchAppliedAction {
@@ -790,6 +804,10 @@ export interface ResearchBacktestResult {
   adjustment_mode?: AdjustmentMode | string;
   applied_corporate_actions?: ResearchAppliedAction[];
   position_adjustments?: PositionContinuityEvent[];
+  calendar_version_seq?: number | null;
+  calendar_version_tag?: string | null;
+  calendar_mode?: string;
+  is_active_calendar?: boolean | null;
 }
 
 export interface WalkForwardPayload {
@@ -807,6 +825,7 @@ export interface WalkForwardPayload {
   volume_participation?: string;
   max_positions?: number;
   adjustment_mode?: AdjustmentMode;
+  calendar_version_seq?: number | null;
 }
 
 export interface WalkForwardFold {
@@ -844,6 +863,10 @@ export interface WalkForwardResult {
   sample_sufficiency: string;
   warnings: string[];
   adjustment_mode?: AdjustmentMode | string;
+  calendar_version_seq?: number | null;
+  calendar_version_tag?: string | null;
+  calendar_mode?: string;
+  is_active_calendar?: boolean | null;
 }
 
 export interface StrategyComparisonPayload {
@@ -860,6 +883,7 @@ export interface StrategyComparisonPayload {
   volume_participation?: string;
   max_positions?: number;
   adjustment_mode?: AdjustmentMode;
+  calendar_version_seq?: number | null;
 }
 
 export interface StrategyComparisonItem {
@@ -889,6 +913,10 @@ export interface StrategyComparisonResult {
   items: StrategyComparisonItem[];
   warnings: string[];
   adjustment_mode?: AdjustmentMode | string;
+  calendar_version_seq?: number | null;
+  calendar_version_tag?: string | null;
+  calendar_mode?: string;
+  is_active_calendar?: boolean | null;
 }
 
 export interface ResearchRunSummary {
@@ -916,6 +944,10 @@ export interface ResearchRunSummary {
   win_rate_pct: string | null;
   profit_factor: string | null;
   trade_count: number;
+  calendar_version_seq?: number | null;
+  calendar_version_tag?: string | null;
+  calendar_mode?: string;
+  is_active_calendar?: boolean | null;
   created_at: string;
 }
 

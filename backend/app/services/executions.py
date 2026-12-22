@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.money import money, price
 from app.market_data.quality import parse_timestamp
 from app.models.tables import Execution, Order
+from app.services.calendar_registry import normalize_calendar_provenance
 
 
 def _normalize_utc(ts: datetime | str) -> datetime:
@@ -28,6 +29,9 @@ def record_execution(
     slippage: Decimal,
     filled_at: datetime | str,
     reason: str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_version_tag: str | None = None,
+    calendar_mode: str = "legacy_pre_0007",
 ) -> Execution:
     if quantity <= 0:
         raise ValueError(f"Execution quantity must be positive, got {quantity}")
@@ -44,6 +48,12 @@ def record_execution(
     exec_fees = money(fees, allow_negative=False)
     exec_slip = money(slippage, allow_negative=False)
 
+    cal_seq, cal_tag, cal_mode = normalize_calendar_provenance(
+        calendar_version_seq=calendar_version_seq,
+        calendar_version_tag=calendar_version_tag,
+        calendar_mode=calendar_mode,
+    )
+
     execution = Execution(
         order_id=order.id,
         quantity=quantity,
@@ -51,6 +61,9 @@ def record_execution(
         fees=exec_fees,
         slippage=exec_slip,
         filled_at=_normalize_utc(filled_at),
+        calendar_version_seq=cal_seq,
+        calendar_version_tag=cal_tag,
+        calendar_mode=cal_mode,
     )
     session.add(execution)
 

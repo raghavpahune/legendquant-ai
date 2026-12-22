@@ -202,6 +202,10 @@ class InstrumentCoverageResponse(BaseModel):
     latest_action_date: date | None
     last_ingested_at: datetime | None
     last_ingestion_status: str | None
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 class HistoricalIngestRequest(StrictModel):
@@ -252,6 +256,9 @@ class IngestionLogResponse(OrmResponse):
     missing_sessions_count: int
     invalid_bars_count: int
     error_message: str
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
     created_at: datetime
 
 
@@ -297,6 +304,10 @@ class InstrumentScanResponse(BaseModel):
     bullish_signal: bool
     exit_signal: bool
     data_issues: list[str]
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 # --- Strategies ---
@@ -463,6 +474,9 @@ class RiskDecisionResponse(OrmResponse):
     reason: str
     quantity: int
     potential_loss: Decimal
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
     created_at: datetime
 
 
@@ -494,6 +508,9 @@ class DailyRiskSessionResponse(OrmResponse):
     cumulative_drawdown_pct: Decimal
     risk_status: str
     orders_count: int
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
     initialized_at: datetime
     last_calculated_at: datetime
 
@@ -526,6 +543,9 @@ class ExecutionResponse(OrmResponse):
     price: Decimal
     fees: Decimal
     slippage: Decimal
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
     filled_at: datetime
 
 
@@ -547,6 +567,9 @@ class OrderResponse(OrmResponse):
     status: str
     reason: str
     idempotency_key: str | None
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
     submitted_at: datetime
 
 
@@ -659,6 +682,9 @@ class JournalEntryResponse(OrmResponse):
     fee_schedule: str
     model_version: str | None
     data_source: str
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
     created_at: datetime
 
 
@@ -805,6 +831,7 @@ class MultiStockScanRequest(StrictModel):
     sort_by: Literal["score", "rs_return", "relative_volume", "change_pct", "close"] = "score"
     adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     save_history: bool = False
+    calendar_version_seq: int | None = Field(default=None, ge=1)
 
 
 class ScoreComponentResponse(BaseModel):
@@ -869,6 +896,10 @@ class MultiStockScanSummaryResponse(BaseModel):
     results: list[MultiStockScanResultItemResponse]
     adjustment_mode: str = "split_bonus"
     warnings: list[str] = Field(default_factory=list)
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 class ResearchBacktestRequest(StrictModel):
@@ -886,6 +917,7 @@ class ResearchBacktestRequest(StrictModel):
     max_positions: int = Field(default=5, ge=1, le=50)
     adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
+    calendar_version_seq: int | None = Field(default=None, ge=1)
 
 
 class ResearchAppliedActionResponse(BaseModel):
@@ -1002,6 +1034,10 @@ class ResearchBacktestResponse(BaseModel):
     adjustment_mode: str = "split_bonus"
     applied_corporate_actions: list[ResearchAppliedActionResponse] = Field(default_factory=list)
     position_adjustments: list[PositionContinuityEventResponse] = Field(default_factory=list)
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 class WalkForwardRequest(StrictModel):
@@ -1020,6 +1056,7 @@ class WalkForwardRequest(StrictModel):
     max_positions: int = Field(default=5, ge=1, le=50)
     adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
+    calendar_version_seq: int | None = Field(default=None, ge=1)
 
 
 class WalkForwardFoldResponse(BaseModel):
@@ -1057,6 +1094,10 @@ class WalkForwardResponse(BaseModel):
     sample_sufficiency: str
     warnings: list[str]
     adjustment_mode: str = "split_bonus"
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 class StrategyComparisonRequest(StrictModel):
@@ -1074,6 +1115,7 @@ class StrategyComparisonRequest(StrictModel):
     max_positions: int = Field(default=5, ge=1, le=50)
     adjustment_mode: Literal["unadjusted", "split_bonus", "split_bonus_dividend"] = "split_bonus"
     fundamentals_by_symbol: dict[str, FundamentalSnapshotRequest] = Field(default_factory=dict)
+    calendar_version_seq: int | None = Field(default=None, ge=1)
 
 
 class StrategyComparisonItemResponse(BaseModel):
@@ -1103,6 +1145,10 @@ class StrategyComparisonResponse(BaseModel):
     items: list[StrategyComparisonItemResponse]
     warnings: list[str]
     adjustment_mode: str = "split_bonus"
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 class ResearchRunSummaryResponse(OrmResponse):
@@ -1130,6 +1176,10 @@ class ResearchRunSummaryResponse(OrmResponse):
     win_rate_pct: Decimal | None
     profit_factor: Decimal | None
     trade_count: int
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
     created_at: datetime
 
 
@@ -1159,3 +1209,90 @@ class PaperRunSummaryResponse(BaseModel):
     peak_equity: Decimal
     realized_pnl: Decimal
     open_positions: int
+
+
+# --- Exchange Calendar Registry (Read-Only) ---
+class CalendarSessionWindowResponse(BaseModel):
+    window_seq: int
+    window_type: str
+    open_time_ist: str
+    close_time_ist: str
+    session_site: str | None = None
+    notes: str = ""
+
+
+class CalendarSessionOverrideResponse(BaseModel):
+    exchange: str
+    session_date: date
+    session_type: str
+    is_open: bool
+    verification_status: str
+    circular_id: str | None = None
+    source_url: str | None = None
+    source_publication_date: date | None = None
+    source_sha256: str | None = None
+    notes: str = ""
+    windows: list[CalendarSessionWindowResponse] = Field(default_factory=list)
+
+
+class CalendarCoverageRecordResponse(BaseModel):
+    exchange: str
+    year: int
+    coverage_status: Literal["unverified", "partial", "complete"]
+    coverage_start_date: date | None = None
+    coverage_end_date: date | None = None
+    annual_circular_id: str | None = None
+    annual_source_url: str | None = None
+    annual_source_sha256: str | None = None
+    verified_by: str | None = None
+    verified_at: datetime | None = None
+    notes: str = ""
+
+
+class CalendarExchangeCoverageSummaryResponse(BaseModel):
+    exchange: str
+    overall_status: Literal["unverified", "partial", "complete"]
+    max_verified_year: int | None = None
+    max_partial_year: int | None = None
+    verified_start_date: date | None = None
+    verified_end_date: date | None = None
+    complete_years: list[int] = Field(default_factory=list)
+    partial_years: list[int] = Field(default_factory=list)
+    unverified_years: list[int] = Field(default_factory=list)
+    years: list[CalendarCoverageRecordResponse] = Field(default_factory=list)
+
+
+class CalendarStatusResponse(BaseModel):
+    active_version_seq: int
+    active_version_tag: str
+    manifest_sha256: str
+    activated_by: str
+    activated_at: datetime
+    activation_reason: str
+    timezone: str
+    calendar_mode: str
+    live_trading_enabled: bool = False
+    override_count: int
+    exchanges: list[CalendarExchangeCoverageSummaryResponse]
+
+
+class CalendarVersionSummaryResponse(BaseModel):
+    version_seq: int
+    version_tag: str
+    manifest_sha256: str
+    parent_version_seq: int | None = None
+    rollback_of_version_seq: int | None = None
+    is_active: bool
+    created_by: str
+    source_summary: str
+    notes: str
+    created_at: datetime
+    exchanges: list[CalendarExchangeCoverageSummaryResponse]
+
+
+class CalendarVersionDetailResponse(CalendarVersionSummaryResponse):
+    timezone: str
+    calendar_mode: str
+    live_trading_enabled: bool = False
+    override_count: int
+    overrides: list[CalendarSessionOverrideResponse] = Field(default_factory=list)

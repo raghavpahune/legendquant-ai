@@ -1,0 +1,1226 @@
+{
+  "schema_version": "1.0",
+  "version_tag": "nse-cm-2023-candidate-v2",
+  "exchange": "NSE",
+  "segment": "Equity / Capital Market (CM)",
+  "calendar_year": 2023,
+  "timezone": "Asia/Kolkata",
+  "candidate_status": "candidate_subject_to_validation",
+  "verified_by": "step4b_step4c_verification",
+  "verified_at": "2026-12-20T09:30:00Z",
+  "baseline_market_timings_ist": {
+    "pre_open_ist": "09:00:00-09:08:00",
+    "normal_ist": "09:15:00-15:30:00",
+    "closing_price_window_ist": "15:30:00-15:40:00",
+    "post_close_ist": "15:40:00-16:00:00",
+    "morning_block_deal_ist": "08:45:00-09:00:00",
+    "afternoon_block_deal_ist": "14:05:00-14:20:00"
+  },
+  "notes": "NSE 2023 Capital Market / Equity corrected candidate calendar manifest (v2: 2023-03-15 classified Primary site PR per NSE/CMTR/55911) built from verified Step 4B primary evidence. Not auto-activated.",
+  "official_source_documents": [
+    {
+      "exchange": "NSE",
+      "calendar_year": 2023,
+      "circular_id": "NSE/CMTR/54757",
+      "circular_ref_no": "150/2022",
+      "department": "CAPITAL MARKET SEGMENT",
+      "document_title": "Trading holidays for the calendar year 2023",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/CMTR54757.pdf",
+      "publication_date": "2022-12-08",
+      "retrieval_date": "2026-12-20",
+      "document_format": "pdf",
+      "bytes": 97353,
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": true,
+      "coverage_start_date": "2023-01-01",
+      "coverage_end_date": "2023-12-31",
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2023-01-26",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Republic Day"
+        },
+        {
+          "session_date": "2023-02-18",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Mahashivratri (Saturday)"
+        },
+        {
+          "session_date": "2023-03-07",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Holi"
+        },
+        {
+          "session_date": "2023-03-30",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Ram Navami"
+        },
+        {
+          "session_date": "2023-04-04",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Mahavir Jayanti"
+        },
+        {
+          "session_date": "2023-04-07",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Good Friday"
+        },
+        {
+          "session_date": "2023-04-14",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Dr. Baba Saheb Ambedkar Jayanti"
+        },
+        {
+          "session_date": "2023-04-22",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Id-Ul-Fitr (Ramzan ID) (Saturday)"
+        },
+        {
+          "session_date": "2023-05-01",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Maharashtra Day"
+        },
+        {
+          "session_date": "2023-06-28",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Bakri Id (initial date — superseded by NSE/CMTR/57285)"
+        },
+        {
+          "session_date": "2023-07-29",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Moharram (Saturday)"
+        },
+        {
+          "session_date": "2023-08-15",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Independence Day"
+        },
+        {
+          "session_date": "2023-09-19",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Ganesh Chaturthi"
+        },
+        {
+          "session_date": "2023-10-02",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Mahatma Gandhi Jayanti"
+        },
+        {
+          "session_date": "2023-10-24",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Dussehra"
+        },
+        {
+          "session_date": "2023-11-12",
+          "session_type": "unverified_window",
+          "is_open": true,
+          "verification_status": "unverified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Diwali-Laxmi Pujan* (timings later notified & superseded by NSE/CMTR/59124)"
+        },
+        {
+          "session_date": "2023-11-14",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Diwali-Balipratipada"
+        },
+        {
+          "session_date": "2023-11-27",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Gurunanak Jayanti"
+        },
+        {
+          "session_date": "2023-12-25",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Christmas"
+        }
+      ],
+      "notes": "Annual 2023 CM holiday schedule; 2023-06-28 modified by CMTR/57285 and 2023-11-12 timings notified by CMTR/59124."
+    },
+    {
+      "exchange": "NSE",
+      "calendar_year": 2023,
+      "circular_id": "NSE/CMTR/57285",
+      "circular_ref_no": "76/2023",
+      "department": "CAPITAL MARKET SEGMENT",
+      "document_title": "Change in Trading Holiday (Bakri Id June 28 -> June 29, 2023)",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/CMTR57285.zip",
+      "publication_date": "2023-06-27",
+      "retrieval_date": "2026-12-20",
+      "document_format": "zip",
+      "bytes": 297472,
+      "source_sha256": "3fb71dc522449ca306e0e947f56cfba9e41016a54042689659bc85d35f38615d",
+      "inner_artifacts": [
+        {
+          "filename": "CMTR57285.pdf",
+          "bytes": 68844,
+          "sha256": "f8294598d95fb8b070d59272a06621f8ac2a16755767b59ef95a5dc82f48dec3"
+        },
+        {
+          "filename": "GazetteSearchaspx__2__230627_105509.pdf",
+          "bytes": 267760,
+          "sha256": "817a7bef5ebcf228c3ffe746fceb9860694e667117a30980f426f59158650db1"
+        }
+      ],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": false,
+      "exceptional_closures_reviewed": true,
+      "supersedes_circular_ids": [
+        "NSE/CMTR/54757"
+      ],
+      "records": [
+        {
+          "session_date": "2023-06-28",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "PR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "PR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "PR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "PR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "2023-06-28 restored to regular Primary-site trading day after Bakri Id moved to 2023-06-29 per NSE/CMTR/57285"
+        },
+        {
+          "session_date": "2023-06-29",
+          "session_type": "closed_holiday",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Bakri Id (Id-Ul-Zuha) revised holiday per Maharashtra GAD notification 2023-06-26 & NSE/CMTR/57285"
+        }
+      ],
+      "notes": "Official ZIP archive bundling CMTR57285.pdf and Maharashtra Govt Gazette GazetteSearchaspx__2__230627_105509.pdf."
+    },
+    {
+      "exchange": "NSE",
+      "calendar_year": 2023,
+      "circular_id": "NSE/CMTR/59124",
+      "circular_ref_no": "139/2023",
+      "department": "CAPITAL MARKET SEGMENT",
+      "document_title": "Muhurat Trading session on account of Diwali (Sunday, November 12, 2023)",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/CMTR59124.pdf",
+      "publication_date": "2023-10-27",
+      "retrieval_date": "2026-12-20",
+      "document_format": "pdf",
+      "bytes": 70960,
+      "source_sha256": "09f80430f3ec95aeaeeb98938124273892abccc38a7aaa440b38a6426b428c21",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [
+        "NSE/CMTR/54757"
+      ],
+      "records": [
+        {
+          "session_date": "2023-11-12",
+          "session_type": "muhurat",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "17:45:00",
+              "close_time_ist": "18:00:00",
+              "session_site": "PR",
+              "notes": "Block deal session"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "18:00:00",
+              "close_time_ist": "18:08:00",
+              "session_site": "PR",
+              "notes": "Pre Open (random closure last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "18:15:00",
+              "close_time_ist": "19:15:00",
+              "session_site": "PR",
+              "notes": "Normal Market (Call Auction Illiquid 18:20-19:05)"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "closing",
+              "open_time_ist": "19:25:00",
+              "close_time_ist": "19:35:00",
+              "session_site": "PR",
+              "notes": "Closing Session (Trade Modification cut-off 19:45)"
+            }
+          ],
+          "notes": "Diwali Muhurat Trading session on Sunday November 12, 2023"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "NSE",
+      "calendar_year": 2023,
+      "circular_id": "NSE/CMTR/55911",
+      "circular_ref_no": "32/2023",
+      "department": "CAPITAL MARKET SEGMENT",
+      "document_title": "Live trading sessions from Disaster Recovery (DR) site (March 2023)",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/CMTR55911.pdf",
+      "publication_date": "2023-03-09",
+      "retrieval_date": "2026-12-20",
+      "document_format": "pdf",
+      "bytes": 150113,
+      "source_sha256": "48be9e2530751f57fb6707f996eae9ad12af92c0c44a0be7ef38f1b33e452a98",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2023-03-11",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Saturday BCP/DR Mock Trading only (non-obligation mock; market closed)"
+        },
+        {
+          "session_date": "2023-03-13",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from DR site as per normal market timings (2023-03-13)"
+        },
+        {
+          "session_date": "2023-03-14",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from DR site as per normal market timings (2023-03-14)"
+        },
+        {
+          "session_date": "2023-03-15",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "PR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "PR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "PR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "PR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "PR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from Primary site (PR) as per normal market timings (2023-03-15)"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "exchange": "NSE",
+      "calendar_year": 2023,
+      "circular_id": "NSE/CMTR/58291",
+      "circular_ref_no": "112/2023",
+      "department": "CAPITAL MARKET SEGMENT",
+      "document_title": "Live trading sessions from Disaster Recovery (DR) site (September 2023)",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/CMTR58291.pdf",
+      "publication_date": "2023-09-07",
+      "retrieval_date": "2026-12-20",
+      "document_format": "pdf",
+      "bytes": 149368,
+      "source_sha256": "f873609689188c85cd1770848ecef8626417f086e2f7cf8cf670234a99778bc3",
+      "inner_artifacts": [],
+      "classification": "complete",
+      "is_annual_schedule": false,
+      "coverage_start_date": null,
+      "coverage_end_date": null,
+      "special_sessions_reviewed": true,
+      "exceptional_closures_reviewed": false,
+      "supersedes_circular_ids": [],
+      "records": [
+        {
+          "session_date": "2023-09-09",
+          "session_type": "weekend_closed",
+          "is_open": false,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [],
+          "notes": "Saturday BCP/DR Mock Trading only (non-obligation mock; market closed)"
+        },
+        {
+          "session_date": "2023-09-11",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from DR site as per normal market timings (2023-09-11)"
+        },
+        {
+          "session_date": "2023-09-12",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from DR site as per normal market timings (2023-09-12)"
+        },
+        {
+          "session_date": "2023-09-13",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from DR site as per normal market timings (2023-09-13)"
+        },
+        {
+          "session_date": "2023-09-14",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from DR site as per normal market timings (2023-09-14)"
+        },
+        {
+          "session_date": "2023-09-15",
+          "session_type": "normal",
+          "is_open": true,
+          "verification_status": "verified",
+          "applicable_segments": [
+            "CM",
+            "Equity"
+          ],
+          "windows": [
+            {
+              "window_seq": 1,
+              "window_type": "block_deal",
+              "open_time_ist": "08:45:00",
+              "close_time_ist": "09:00:00",
+              "session_site": "DR",
+              "notes": "Morning Block Deal Window Session 1"
+            },
+            {
+              "window_seq": 2,
+              "window_type": "pre_open",
+              "open_time_ist": "09:00:00",
+              "close_time_ist": "09:08:00",
+              "session_site": "DR",
+              "notes": "Pre-Open call auction (random close last 1 min)"
+            },
+            {
+              "window_seq": 3,
+              "window_type": "normal",
+              "open_time_ist": "09:15:00",
+              "close_time_ist": "15:30:00",
+              "session_site": "DR",
+              "notes": "Normal Continuous Trading Market"
+            },
+            {
+              "window_seq": 4,
+              "window_type": "block_deal",
+              "open_time_ist": "14:05:00",
+              "close_time_ist": "14:20:00",
+              "session_site": "DR",
+              "notes": "Afternoon Block Deal Window Session 2"
+            },
+            {
+              "window_seq": 5,
+              "window_type": "post_close",
+              "open_time_ist": "15:40:00",
+              "close_time_ist": "16:00:00",
+              "session_site": "DR",
+              "notes": "Post-Closing session"
+            }
+          ],
+          "notes": "Live trading from DR site as per normal market timings (2023-09-15)"
+        }
+      ],
+      "notes": ""
+    }
+  ],
+  "trading_holidays": [
+    {
+      "date": "2023-01-26",
+      "day": "Thursday",
+      "holiday_name": "Republic Day",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-03-07",
+      "day": "Tuesday",
+      "holiday_name": "Holi",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-03-30",
+      "day": "Thursday",
+      "holiday_name": "Ram Navami",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-04-04",
+      "day": "Tuesday",
+      "holiday_name": "Mahavir Jayanti",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-04-07",
+      "day": "Friday",
+      "holiday_name": "Good Friday",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-04-14",
+      "day": "Friday",
+      "holiday_name": "Dr. Baba Saheb Ambedkar Jayanti",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-05-01",
+      "day": "Monday",
+      "holiday_name": "Maharashtra Day",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-06-29",
+      "day": "Thursday",
+      "holiday_name": "Bakri Id (Id-Ul-Zuha) [moved from June 28]",
+      "circular_id": "NSE/CMTR/57285",
+      "source_sha256": "3fb71dc522449ca306e0e947f56cfba9e41016a54042689659bc85d35f38615d",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-08-15",
+      "day": "Tuesday",
+      "holiday_name": "Independence Day",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-09-19",
+      "day": "Tuesday",
+      "holiday_name": "Ganesh Chaturthi",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-10-02",
+      "day": "Monday",
+      "holiday_name": "Mahatma Gandhi Jayanti",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-10-24",
+      "day": "Tuesday",
+      "holiday_name": "Dussehra",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-11-14",
+      "day": "Tuesday",
+      "holiday_name": "Diwali-Balipratipada",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-11-27",
+      "day": "Monday",
+      "holiday_name": "Gurunanak Jayanti",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    },
+    {
+      "date": "2023-12-25",
+      "day": "Monday",
+      "holiday_name": "Christmas",
+      "circular_id": "NSE/CMTR/54757",
+      "source_sha256": "035ea9a4178e322549b87c6d72f7fc74c7cec06e2d6074c01ac2a7e6a5a7b621",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ]
+    }
+  ],
+  "weekend_holidays": [
+    {
+      "date": "2023-02-18",
+      "day": "Saturday",
+      "holiday_name": "Mahashivratri",
+      "circular_id": "NSE/CMTR/54757"
+    },
+    {
+      "date": "2023-04-22",
+      "day": "Saturday",
+      "holiday_name": "Id-Ul-Fitr (Ramzan ID)",
+      "circular_id": "NSE/CMTR/54757"
+    },
+    {
+      "date": "2023-07-29",
+      "day": "Saturday",
+      "holiday_name": "Moharram",
+      "circular_id": "NSE/CMTR/54757"
+    }
+  ],
+  "special_trading_sessions": [
+    {
+      "date": "2023-11-12",
+      "day": "Sunday",
+      "category": "Diwali Muhurat Trading",
+      "session_type": "muhurat",
+      "circular_id": "NSE/CMTR/59124",
+      "source_sha256": "09f80430f3ec95aeaeeb98938124273892abccc38a7aaa440b38a6426b428c21",
+      "applicable_segments": [
+        "CM",
+        "Equity"
+      ],
+      "windows": [
+        {
+          "window_seq": 1,
+          "window_type": "block_deal",
+          "open_time_ist": "17:45:00",
+          "close_time_ist": "18:00:00",
+          "session_site": "PR",
+          "notes": "Block deal session"
+        },
+        {
+          "window_seq": 2,
+          "window_type": "pre_open",
+          "open_time_ist": "18:00:00",
+          "close_time_ist": "18:08:00",
+          "session_site": "PR",
+          "notes": "Pre Open (random closure last 1 min)"
+        },
+        {
+          "window_seq": 3,
+          "window_type": "normal",
+          "open_time_ist": "18:15:00",
+          "close_time_ist": "19:15:00",
+          "session_site": "PR",
+          "notes": "Normal Market (Call Auction Illiquid 18:20-19:05)"
+        },
+        {
+          "window_seq": 4,
+          "window_type": "closing",
+          "open_time_ist": "19:25:00",
+          "close_time_ist": "19:35:00",
+          "session_site": "PR",
+          "notes": "Closing Session (Trade Modification cut-off 19:45)"
+        }
+      ]
+    }
+  ],
+  "modified_holidays": [
+    {
+      "date": "2023-06-28",
+      "change_type": "holiday_cancelled_restored_normal_trading",
+      "from_status": "closed_holiday (NSE/CMTR/54757)",
+      "to_status": "normal trading day 09:15-15:30 IST (NSE/CMTR/57285)",
+      "effective_is_open": true,
+      "effective_session_type": "normal",
+      "circular_id": "NSE/CMTR/57285"
+    },
+    {
+      "date": "2023-06-29",
+      "change_type": "holiday_added",
+      "from_status": "normal weekday (NSE/CMTR/54757)",
+      "to_status": "closed_holiday Bakri Id (NSE/CMTR/57285)",
+      "effective_is_open": false,
+      "effective_session_type": "closed_holiday",
+      "circular_id": "NSE/CMTR/57285"
+    },
+    {
+      "date": "2023-11-12",
+      "change_type": "muhurat_windows_specified",
+      "from_status": "unverified_window placeholder (NSE/CMTR/54757)",
+      "to_status": "muhurat 18:15-19:15 IST (NSE/CMTR/59124)",
+      "effective_is_open": true,
+      "effective_session_type": "muhurat",
+      "circular_id": "NSE/CMTR/59124"
+    }
+  ],
+  "superseded_sources": [],
+  "completeness_assessment": {
+    "expected_candidate_status": "complete",
+    "annual_circular_id": "NSE/CMTR/54757",
+    "coverage_start_date": "2023-01-01",
+    "coverage_end_date": "2023-12-31",
+    "api_sweep_coverage": "2022-12-01..2023-12-31 (6,287 Equities API records swept)",
+    "special_sessions_reviewed": true,
+    "exceptional_closures_reviewed": true,
+    "currency_derivatives_excluded": [
+      "NSE/CD/58620 (Id-e-Milad CD only — CM remained open)"
+    ]
+  },
+  "unresolved_evidence": []
+}

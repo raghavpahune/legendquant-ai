@@ -7,9 +7,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.money import money, price
-from app.market_data.calendar import KNOWN_NSE_BSE_HOLIDAYS, MARKET_TZ
+from app.market_data.calendar import (
+    CalendarCoverageError,
+    CalendarMode,
+    ExchangeCalendarPort,
+    INDIAN_EQUITY_EXCHANGES,
+    MARKET_TZ,
+    SyntheticCalendarIsolationError,
+    normalize_exchange_code,
+)
 from app.market_data.quality import parse_timestamp
 from app.models.tables import (
+    Account,
     DailyRiskPositionBaseline,
     DailyRiskSession,
     Execution,
@@ -21,6 +30,11 @@ from app.models.tables import (
 )
 from app.services.accounts import get_account_with_limits
 from app.services.audit import record_audit
+from app.services.calendar_registry import (
+    PinnedExchangeCalendar,
+    resolve_exchange_calendar,
+    resolve_pinned_real_calendar,
+)
 from app.services.market_data import resolve_candles_as_bars, resolve_latest_bar
 
 
@@ -37,9 +51,125 @@ def kolkata_session_date(as_of: datetime | None = None) -> date:
     return _normalize_as_of(as_of).astimezone(MARKET_TZ).date()
 
 
-def is_kolkata_trading_day(session_date: date) -> bool:
-    """Return True for NSE/BSE weekdays outside KNOWN_NSE_BSE_HOLIDAYS."""
-    return session_date.weekday() < 5 and session_date not in KNOWN_NSE_BSE_HOLIDAYS
+def is_kolkata_trading_day(
+    session_date: date,
+    *,
+    session: Session | None = None,
+    exchange: str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
+) -> bool:
+    """Resolve exchange trading-day status via pinned registry or isolated SAMPLE adapter."""
+    if exchange is None:
+        raise CalendarCoverageError(
+            "Real-exchange trading-day verification requires an explicit exchange ('NSE', 'BSE', or 'SAMPLE') "
+            "and verified registry coverage; refusing unverified weekday fallback.",
+            session_date=session_date,
+            calendar_mode=CalendarMode.VERIFIED_REGISTRY,
+        )
+    binding = resolve_exchange_calendar(
+        session,
+        exchange=exchange,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
+    )
+    return binding.calendar.is_trading_day(
+        binding.exchange,
+        session_date,
+        version_seq=binding.version_seq,
+    )
+
+
+def _resolve_daily_risk_calendar_state(
+    session: Session,
+    *,
+    account: Account,
+    open_positions: list[Position],
+    session_date: date,
+    exchange: str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
+) -> tuple[PinnedExchangeCalendar, bool]:
+    """Pin one calendar version and verify session_date cleanly for all relevant exchanges."""
+    pos_exchanges: set[str] = set()
+    for pos in open_positions:
+        inst = session.get(Instrument, pos.instrument_id)
+        if inst is not None:
+            pos_exchanges.add(normalize_exchange_code(inst.exchange))
+
+    if exchange is not None:
+        target_exch = normalize_exchange_code(exchange)
+        real_exchanges = sorted(
+            {ex for ex in ({target_exch} | pos_exchanges) if ex in INDIAN_EQUITY_EXCHANGES}
+        )
+        if target_exch == "SAMPLE" and real_exchanges:
+            raise SyntheticCalendarIsolationError(
+                f"Account '{account.name}' holds real open positions ({', '.join(real_exchanges)}); "
+                f"refusing SAMPLE calendar check to prevent synthetic/real leakage.",
+                exchange="SAMPLE",
+                session_date=session_date,
+                calendar_mode=CalendarMode.SYNTHETIC_SAMPLE,
+            )
+        if not real_exchanges:
+            binding = resolve_exchange_calendar(
+                session,
+                exchange="SAMPLE",
+                calendar_version_seq=calendar_version_seq,
+                calendar_port=calendar_port,
+            )
+            is_open = binding.calendar.is_trading_day("SAMPLE", session_date)
+            return binding, is_open
+    else:
+        real_exchanges = sorted(ex for ex in pos_exchanges if ex in INDIAN_EQUITY_EXCHANGES)
+        if not real_exchanges:
+            if account.account_type == "synthetic_demo" or pos_exchanges == {"SAMPLE"}:
+                binding = resolve_exchange_calendar(
+                    session,
+                    exchange="SAMPLE",
+                    calendar_version_seq=calendar_version_seq,
+                    calendar_port=calendar_port,
+                )
+                is_open = binding.calendar.is_trading_day("SAMPLE", session_date)
+                return binding, is_open
+
+            hist_exchs = {
+                normalize_exchange_code(ex)
+                for ex in session.scalars(
+                    select(Instrument.exchange)
+                    .join(Order, Order.instrument_id == Instrument.id)
+                    .where(Order.account_id == account.id)
+                ).all()
+            }
+            if hist_exchs == {"SAMPLE"}:
+                binding = resolve_exchange_calendar(
+                    session,
+                    exchange="SAMPLE",
+                    calendar_version_seq=calendar_version_seq,
+                    calendar_port=calendar_port,
+                )
+                is_open = binding.calendar.is_trading_day("SAMPLE", session_date)
+                return binding, is_open
+            real_exchanges = sorted(ex for ex in hist_exchs if ex in INDIAN_EQUITY_EXCHANGES) or ["NSE"]
+
+    pinned = (
+        resolve_exchange_calendar(
+            session,
+            exchange=real_exchanges[0],
+            calendar_version_seq=calendar_version_seq,
+            calendar_port=calendar_port,
+        )
+        if len(real_exchanges) == 1
+        else resolve_pinned_real_calendar(
+            session,
+            calendar_version_seq=calendar_version_seq,
+            calendar_port=calendar_port,
+        )
+    )
+    open_flags = [
+        pinned.calendar.is_trading_day(exch, session_date, version_seq=pinned.version_seq)
+        for exch in real_exchanges
+    ]
+    return pinned, any(open_flags)
 
 
 def kolkata_session_utc_bounds(session_date: date) -> tuple[datetime, datetime]:
@@ -344,15 +474,28 @@ def ensure_daily_risk_session(
     mark_prices: dict[str, Decimal] | None = None,
     strict_baseline: bool = False,
     refresh_existing: bool = True,
+    exchange: str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> DailyRiskSession:
     """Get or idempotently initialize the Asia/Kolkata daily risk session for an account.
 
     Repeated calls on the same Asia/Kolkata date never overwrite `session_start_equity`,
-    `session_start_cash`, or `initialized_at`.
+    `session_start_cash`, or `initialized_at`. Real-exchange dates fail closed unless backed
+    by complete verified calendar coverage for the pinned registry version.
     """
     resolved_as_of = _normalize_as_of(as_of)
     session_date = kolkata_session_date(resolved_as_of)
     account, limit_row = get_account_with_limits(session, account_id)
+
+    open_positions = list(
+        session.scalars(
+            select(Position).where(
+                Position.account_id == account.id,
+                Position.status == "open",
+            )
+        ).all()
+    )
 
     existing = session.scalar(
         select(DailyRiskSession).where(
@@ -360,6 +503,26 @@ def ensure_daily_risk_session(
             DailyRiskSession.session_date == session_date,
         )
     )
+
+    pinned_seq = calendar_version_seq
+    if (
+        pinned_seq is None
+        and existing is not None
+        and existing.calendar_mode == CalendarMode.VERIFIED_REGISTRY.value
+        and existing.calendar_version_seq is not None
+    ):
+        pinned_seq = existing.calendar_version_seq
+
+    calendar_binding, is_open_trading_day = _resolve_daily_risk_calendar_state(
+        session,
+        account=account,
+        open_positions=open_positions,
+        session_date=session_date,
+        exchange=exchange,
+        calendar_version_seq=pinned_seq,
+        calendar_port=calendar_port,
+    )
+
     if existing is not None:
         if existing.session_start_equity <= Decimal("0.00"):
             raise ValueError(
@@ -380,14 +543,6 @@ def ensure_daily_risk_session(
         )
 
     cash_val = money(account.cash, allow_negative=False)
-    open_positions = list(
-        session.scalars(
-            select(Position).where(
-                Position.account_id == account.id,
-                Position.status == "open",
-            )
-        ).all()
-    )
 
     today_ca_rows = list(
         session.scalars(
@@ -453,7 +608,7 @@ def ensure_daily_risk_session(
         account_id=account.id,
         session_date=session_date,
         session_timezone="Asia/Kolkata",
-        is_trading_day=1 if is_kolkata_trading_day(session_date) else 0,
+        is_trading_day=1 if is_open_trading_day else 0,
         session_start_equity=start_equity,
         session_start_cash=cash_val,
         current_equity=start_equity,
@@ -468,6 +623,9 @@ def ensure_daily_risk_session(
         cumulative_drawdown_pct=cum_dd_pct,
         risk_status=risk_status,
         orders_count=0,
+        calendar_version_seq=calendar_binding.version_seq,
+        calendar_version_tag=calendar_binding.version_tag,
+        calendar_mode=calendar_binding.calendar_mode,
         initialized_at=resolved_as_of,
         last_calculated_at=resolved_as_of,
     )
@@ -517,6 +675,9 @@ def get_current_daily_risk_session(
     as_of: datetime | None = None,
     mark_prices: dict[str, Decimal] | None = None,
     initialize_if_missing: bool = True,
+    exchange: str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> DailyRiskSession:
     """Return the active Asia/Kolkata daily risk session, recalculating current equity and daily loss."""
     return ensure_daily_risk_session(
@@ -526,6 +687,9 @@ def get_current_daily_risk_session(
         mark_prices=mark_prices,
         strict_baseline=not initialize_if_missing,
         refresh_existing=True,
+        exchange=exchange,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
     )
 
 

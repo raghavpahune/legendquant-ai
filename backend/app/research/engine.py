@@ -162,6 +162,10 @@ class ResearchBacktestResult:
     adjustment_mode: str = "split_bonus"
     applied_corporate_actions: list[ResearchAppliedAction] = field(default_factory=list)
     position_adjustments: list[PositionContinuityEvent] = field(default_factory=list)
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -200,6 +204,10 @@ class WalkForwardResult:
     sample_sufficiency: str
     warnings: list[str]
     adjustment_mode: str = "split_bonus"
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -230,6 +238,10 @@ class StrategyComparisonResult:
     items: list[StrategyComparisonItem]
     warnings: list[str]
     adjustment_mode: str = "split_bonus"
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = "legacy_pre_0007"
+    is_active_calendar: bool | None = None
 
 
 @dataclass

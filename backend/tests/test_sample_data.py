@@ -1,11 +1,24 @@
 """Tests for loading the labelled sample CSV fixture."""
 
+import hashlib
 from pathlib import Path
 
 import pytest
 
 from app.market_data.quality import series_issues
 from app.market_data.sample import bars_to_frame, load_sample_bars
+
+
+def _verify_file_against_sha256_sidecar(data_path: Path, sidecar_path: Path) -> str:
+    """Verify a frozen dataset file against its detached `.sha256` sidecar."""
+    raw = sidecar_path.read_text(encoding="utf-8").strip()
+    expected = raw.split()[0].upper() if raw else ""
+    actual = hashlib.sha256(data_path.read_bytes()).hexdigest().upper()
+    if actual != expected:
+        raise ValueError(
+            f"Checksum mismatch for {data_path.name}: expected {expected}, got {actual}"
+        )
+    return actual
 
 
 def test_load_sample_bars_reads_valid_fixture(sample_csv_path: Path) -> None:
@@ -49,3 +62,25 @@ def test_load_sample_bars_rejects_missing_columns_and_empty_rows(tmp_path: Path)
     )
     with pytest.raises(ValueError, match="no bars"):
         load_sample_bars(empty_rows)
+
+
+def test_sample_csv_matches_sha256_sidecar(sample_csv_path: Path) -> None:
+    sidecar_path = sample_csv_path.with_name(f"{sample_csv_path.name}.sha256")
+    assert sidecar_path.is_file(), f"Missing SHA-256 sidecar: {sidecar_path}"
+    digest = _verify_file_against_sha256_sidecar(sample_csv_path, sidecar_path)
+    assert digest == "F99F2CC0379740A42178CFA56464AD95D6F900AF83D5091A93831BFA63C53F09"
+
+
+def test_sample_csv_sha256_sidecar_rejects_mismatched_digest(
+    sample_csv_path: Path, tmp_path: Path
+) -> None:
+    copied_csv = tmp_path / sample_csv_path.name
+    copied_csv.write_bytes(sample_csv_path.read_bytes())
+
+    bad_sidecar = tmp_path / f"{sample_csv_path.name}.sha256"
+    bad_sidecar.write_text(
+        ("0" * 64) + f"  {sample_csv_path.name}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        _verify_file_against_sha256_sidecar(copied_csv, bad_sidecar)

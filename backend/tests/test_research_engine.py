@@ -26,6 +26,7 @@ from app.research import (
 )
 from app.services import get_or_create_instrument, ingest_bars
 from app.strategies.indicators import atr_decimal, bollinger_zscore, relative_volume, rsi_wilder
+from calendar_test_helpers import seed_test_verified_calendar
 
 
 def _make_equity_series(
@@ -153,6 +154,7 @@ def test_multi_stock_scanner_filters_ranking_and_missing_market_cap_honesty(tmp_
     from app.database.session import make_session_factory
 
     create_schema(engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
     factory = make_session_factory(engine)
 
     rel_bars = _make_equity_series(symbol="RELIANCE", exchange="NSE", trading_days=265, start_price=Decimal("2400"), mode="uptrend_waves")
@@ -374,6 +376,7 @@ def test_phase4f_research_api_endpoints_and_history_persistence(tmp_path: Path) 
     settings = Settings(database_url=db_url, api_token="p4f-secret-tok")
     engine = make_engine(db_url)
     app = create_app(settings=settings, engine=engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
     client = TestClient(app)
     headers = {"Authorization": "Bearer p4f-secret-tok"}
 

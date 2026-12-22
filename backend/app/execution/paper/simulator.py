@@ -167,6 +167,8 @@ def simulate(
     seen_signals: Iterable[str] | None = None,
     submitted_orders: Iterable[str] | None = None,
     holidays: Iterable[date] | None = None,
+    check_missing_sessions: bool = True,
+    extra_data_issues: Iterable[str] | None = None,
 ) -> SimulationResult:
     limits = limits or RiskLimits.demo_defaults()
     init_cash = money(initial_cash, allow_negative=False)
@@ -186,7 +188,16 @@ def simulate(
     slip_bps = to_decimal(costs.slippage_bps, name="slippage_bps")
     fee_bps = to_decimal(costs.fee_bps, name="fee_bps")
 
-    issues = series_issues(bars, holidays=holidays)
+    issues = series_issues(
+        bars,
+        holidays=holidays,
+        check_missing_sessions=check_missing_sessions,
+    )
+    if extra_data_issues is not None:
+        for raw_issue in extra_data_issues:
+            issue = str(raw_issue).strip()
+            if issue and issue not in issues:
+                issues.append(issue)
     data_ok = not issues
 
     cash = init_cash

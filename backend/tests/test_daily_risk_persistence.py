@@ -14,8 +14,9 @@ from app.core.config import Settings
 from app.database.session import create_schema, make_engine, make_session_factory, session_scope
 from app.execution.costs import CostSchedule
 from app.market_data.bars import Bar
-from app.market_data.calendar import MARKET_TZ
+from app.market_data.calendar import CalendarCoverageError, MARKET_TZ
 from app.market_data.providers import CorporateActionRecord
+from calendar_test_helpers import build_test_calendar_port, seed_test_verified_calendar
 from app.main import create_app
 from app.models.tables import (
     DailyRiskPositionBaseline,
@@ -67,6 +68,7 @@ def _setup_factory(tmp_path: Path, name: str = "risk_persist.db"):
     url = f"sqlite:///{db_path.as_posix()}"
     engine = make_engine(url)
     create_schema(engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
     return url, engine, make_session_factory(engine)
 
 
@@ -135,9 +137,12 @@ def test_kolkata_boundaries_midnight_transition_and_non_trading_days(tmp_path: P
     with pytest.raises(ValueError, match="timezone-aware"):
         kolkata_session_date(datetime(2026, 12, 21, 12, 0))
 
-    assert is_kolkata_trading_day(date(2026, 12, 19)) is False  # Saturday
-    assert is_kolkata_trading_day(date(2026, 1, 26)) is False  # Republic Day NSE holiday
-    assert is_kolkata_trading_day(date(2026, 12, 21)) is True   # Monday
+    cal_port = build_test_calendar_port(years=(2026,))
+    with pytest.raises(CalendarCoverageError):
+        is_kolkata_trading_day(date(2026, 12, 21))
+    assert is_kolkata_trading_day(date(2026, 12, 19), exchange="NSE", calendar_port=cal_port) is False  # Saturday
+    assert is_kolkata_trading_day(date(2026, 1, 26), exchange="NSE", calendar_port=cal_port) is False  # Republic Day NSE holiday
+    assert is_kolkata_trading_day(date(2026, 12, 21), exchange="NSE", calendar_port=cal_port) is True   # Monday
 
     _url, engine, factory = _setup_factory(tmp_path, "holidays.db")
     try:
@@ -610,6 +615,10 @@ def test_daily_risk_api_endpoints_auth_session_and_history(tmp_path: Path) -> No
     settings = Settings(database_url=url, api_token="risk-api-token")
     engine = make_engine(url)
     app = create_app(settings=settings, engine=engine)
+    seed_test_verified_calendar(
+        engine,
+        years=tuple(sorted({2024, 2025, 2026, datetime.now(MARKET_TZ).year})),
+    )
     client = TestClient(app)
     headers = {"Authorization": "Bearer risk-api-token"}
 

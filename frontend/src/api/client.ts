@@ -175,8 +175,12 @@ export class LegendQuantClient {
     return this.request<ProviderStatusItem[]>('/api/v1/market-data/providers');
   }
 
-  listDataCoverage(): Promise<InstrumentCoverageItem[]> {
-    return this.request<InstrumentCoverageItem[]>('/api/v1/market-data/coverage');
+  listDataCoverage(calendarVersionSeq?: number): Promise<InstrumentCoverageItem[]> {
+    const qs =
+      calendarVersionSeq !== undefined && calendarVersionSeq !== null
+        ? `?calendar_version_seq=${encodeURIComponent(String(calendarVersionSeq))}`
+        : '';
+    return this.request<InstrumentCoverageItem[]>(`/api/v1/market-data/coverage${qs}`);
   }
 
   ingestHistoricalData(body: HistoricalIngestPayload): Promise<HistoricalIngestResult> {

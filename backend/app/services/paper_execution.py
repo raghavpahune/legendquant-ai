@@ -10,8 +10,15 @@ from sqlalchemy.orm import Session
 from app.core.money import fee_cash, money, price, to_decimal
 from app.execution.costs import DEMO_V1, CostSchedule
 from app.execution.live_disabled import live_order_routing_enabled
-from app.market_data.calendar import KNOWN_NSE_BSE_HOLIDAYS, MARKET_TZ
-from app.market_data.quality import parse_timestamp, series_issues
+from app.market_data.calendar import (
+    CalendarMode,
+    ExchangeCalendarPort,
+    INDIAN_EQUITY_EXCHANGES,
+    MARKET_TZ,
+    SyntheticSampleCalendarAdapter,
+    normalize_exchange_code,
+)
+from app.market_data.quality import parse_timestamp
 from app.models.tables import (
     Account,
     Instrument,
@@ -24,6 +31,12 @@ from app.models.tables import (
 from app.risk.engine import EntryApproval, RiskLimits, approve_long_entry, make_order_id, make_signal_id
 from app.services.accounts import get_account_with_limits
 from app.services.audit import record_audit
+from app.services.calendar_registry import (
+    PinnedExchangeCalendar,
+    resolve_calendar_active_metadata,
+    resolve_exchange_calendar,
+    resolve_pinned_real_calendar,
+)
 from app.services.daily_risk import (
     ensure_daily_risk_session,
     recalculate_daily_risk_session,
@@ -31,7 +44,12 @@ from app.services.daily_risk import (
 from app.services.exceptions import DuplicateOrderError, LiveAccountForbiddenError
 from app.services.executions import record_execution
 from app.services.journal import record_journal_entry
-from app.services.market_data import load_candles_as_bars, resolve_candles_as_bars, resolve_latest_bar
+from app.services.market_data import (
+    load_candles_as_bars,
+    resolve_candles_as_bars,
+    resolve_latest_bar,
+    validate_series_calendar,
+)
 from app.services.orders import create_order
 from app.services.portfolio import credit_from_sell, debit_for_buy, get_portfolio_summary, update_peak_equity
 from app.services.positions import (
@@ -82,20 +100,29 @@ class InstrumentScanItem:
     bullish_signal: bool
     exit_signal: bool
     data_issues: list[str]
+    calendar_version_seq: int | None = None
+    calendar_version_tag: str | None = None
+    calendar_mode: str = CalendarMode.LEGACY_PRE_0007.value
+    is_active_calendar: bool | None = None
 
 
 def scan_instruments(
     session: Session,
     *,
     timeframe: str = "1d",
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> list[InstrumentScanItem]:
     """Scan all persisted instruments against stored candles and the sample SMA/volume rule."""
     instruments = list(
         session.scalars(select(Instrument).order_by(Instrument.symbol.asc())).all()
     )
     results: list[InstrumentScanItem] = []
+    pinned_real: PinnedExchangeCalendar | None = None
+    sample_binding: PinnedExchangeCalendar | None = None
 
     for inst in instruments:
+        clean_exch = normalize_exchange_code(inst.exchange)
         resolved = resolve_candles_as_bars(session, instrument=inst, timeframe=timeframe)
         bars = resolved.bars
         if not bars:
@@ -116,11 +143,60 @@ def scan_instruments(
                     bullish_signal=False,
                     exit_signal=False,
                     data_issues=["no persisted candles"] + resolved.warnings,
+                    calendar_mode=(
+                        CalendarMode.SYNTHETIC_SAMPLE.value
+                        if clean_exch == "SAMPLE"
+                        else CalendarMode.LEGACY_PRE_0007.value
+                    ),
                 )
             )
             continue
 
-        issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe) + resolved.warnings
+        if clean_exch == "SAMPLE":
+            if sample_binding is None:
+                sample_binding = resolve_exchange_calendar(
+                    session,
+                    exchange="SAMPLE",
+                    calendar_port=(
+                        calendar_port
+                        if isinstance(calendar_port, SyntheticSampleCalendarAdapter)
+                        else None
+                    ),
+                )
+            active_cal = sample_binding
+            row_cal_seq = None
+            row_cal_tag = None
+            row_cal_mode = CalendarMode.SYNTHETIC_SAMPLE.value
+            row_is_active = None
+        else:
+            if pinned_real is None:
+                pinned_real = resolve_pinned_real_calendar(
+                    session,
+                    calendar_version_seq=calendar_version_seq,
+                    calendar_port=calendar_port,
+                )
+            active_cal = pinned_real
+            row_cal_seq = active_cal.version_seq
+            row_cal_tag = active_cal.version_tag
+            row_cal_mode = active_cal.calendar_mode
+            row_is_active, _ = resolve_calendar_active_metadata(
+                session,
+                version_seq=row_cal_seq,
+                version_tag=row_cal_tag,
+                calendar_mode=row_cal_mode,
+                include_warning=False,
+            )
+
+        issues = (
+            _series_issues_for_instrument(
+                inst,
+                bars,
+                timeframe=timeframe,
+                session=session,
+                calendar_binding=active_cal,
+            )
+            + resolved.warnings
+        )
         closes = [b.close for b in bars[-PERIOD:]]
         vols = [Decimal(b.volume) for b in bars[-PERIOD:]]
         sma_val = simple_moving_average(closes, PERIOD)
@@ -143,6 +219,10 @@ def scan_instruments(
                 bullish_signal=bullish_cross(bars),
                 exit_signal=close_below_average(bars),
                 data_issues=issues,
+                calendar_version_seq=row_cal_seq,
+                calendar_version_tag=row_cal_tag,
+                calendar_mode=row_cal_mode,
+                is_active_calendar=row_is_active,
             )
         )
     return results
@@ -153,13 +233,22 @@ def _series_issues_for_instrument(
     bars: list,
     *,
     timeframe: str = "1d",
+    session: Session | None = None,
+    calendar_binding: PinnedExchangeCalendar | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> list[str]:
-    holidays = KNOWN_NSE_BSE_HOLIDAYS if inst.exchange in {"NSE", "BSE"} else None
-    return series_issues(
+    _binding, issues, _missing = validate_series_calendar(
+        session,
         bars,
-        holidays=holidays,
+        exchange=inst.exchange,
+        timeframe=timeframe,
+        calendar_binding=calendar_binding,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
         check_missing_sessions=(timeframe == "1d"),
     )
+    return issues
 
 
 def _resolve_benchmark_bars(
@@ -167,6 +256,9 @@ def _resolve_benchmark_bars(
     *,
     benchmark_instrument_id: str | None,
     timeframe: str,
+    calendar_binding: PinnedExchangeCalendar | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> list | None:
     if benchmark_instrument_id is None:
         return None
@@ -174,7 +266,19 @@ def _resolve_benchmark_bars(
     if bench is None:
         raise LookupError(f"Benchmark instrument not found: {benchmark_instrument_id}")
     bench_bars = load_candles_as_bars(session, instrument=bench, timeframe=timeframe)
-    bench_issues = _series_issues_for_instrument(bench, bench_bars, timeframe=timeframe)
+    bench_exch = normalize_exchange_code(bench.exchange)
+    bench_binding = calendar_binding
+    if bench_binding is not None and bench_exch == "SAMPLE" and bench_binding.exchange != "SAMPLE":
+        bench_binding = resolve_exchange_calendar(session, exchange="SAMPLE")
+    bench_issues = _series_issues_for_instrument(
+        bench,
+        bench_bars,
+        timeframe=timeframe,
+        session=session,
+        calendar_binding=bench_binding,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
+    )
     if bench_issues:
         raise ValueError(f"Invalid benchmark market-data series: {'; '.join(bench_issues)}")
     return bench_bars
@@ -233,6 +337,8 @@ def evaluate_strategy_for_instrument(
     require_market_direction: bool = True,
     enable_vcp_filter: bool = False,
     enable_breakout_filter: bool = False,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> StrategySignalResult:
     """Evaluate the latest bar of persisted instrument candles using the strategy framework."""
     inst = session.get(Instrument, instrument_id)
@@ -240,8 +346,30 @@ def evaluate_strategy_for_instrument(
         raise LookupError(f"Instrument not found: {instrument_id}")
 
     bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
+    binding = resolve_exchange_calendar(
+        session,
+        exchange=inst.exchange,
+        calendar_version_seq=calendar_version_seq if inst.exchange != "SAMPLE" else None,
+        calendar_port=calendar_port,
+    )
+    if bars:
+        issues = _series_issues_for_instrument(
+            inst,
+            bars,
+            timeframe=timeframe,
+            session=session,
+            calendar_binding=binding,
+        )
+        session_bad = [i for i in issues if i.startswith("non_trading_session:") or i.startswith("out_of_session_intraday:")]
+        if session_bad:
+            raise ValueError(f"Cannot evaluate strategy on closed/out-of-session bars: {'; '.join(session_bad)}")
     bench_bars = _resolve_benchmark_bars(
-        session, benchmark_instrument_id=benchmark_instrument_id, timeframe=timeframe
+        session,
+        benchmark_instrument_id=benchmark_instrument_id,
+        timeframe=timeframe,
+        calendar_binding=(binding if inst.exchange != "SAMPLE" else None),
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
     )
     strat = _build_strategy_for_code(
         strategy_code,
@@ -274,6 +402,8 @@ def generate_signals_for_instrument(
     require_market_direction: bool = True,
     enable_vcp_filter: bool = False,
     enable_breakout_filter: bool = False,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> list[Signal]:
     """Evaluate persisted candles chronologically and persist any newly detected buy signals."""
     key = strategy_code.strip().lower()
@@ -285,7 +415,19 @@ def generate_signals_for_instrument(
         raise LookupError(f"Instrument not found: {instrument_id}")
 
     bars = load_candles_as_bars(session, instrument=inst, timeframe=timeframe)
-    issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe)
+    binding = resolve_exchange_calendar(
+        session,
+        exchange=inst.exchange,
+        calendar_version_seq=calendar_version_seq if inst.exchange != "SAMPLE" else None,
+        calendar_port=calendar_port,
+    )
+    issues = _series_issues_for_instrument(
+        inst,
+        bars,
+        timeframe=timeframe,
+        session=session,
+        calendar_binding=binding,
+    )
     if issues:
         raise ValueError(f"Cannot generate signals on invalid series: {'; '.join(issues)}")
 
@@ -314,7 +456,12 @@ def generate_signals_for_instrument(
 
     strategy = ensure_strategy_for_code(session, key)
     bench_bars = _resolve_benchmark_bars(
-        session, benchmark_instrument_id=benchmark_instrument_id, timeframe=timeframe
+        session,
+        benchmark_instrument_id=benchmark_instrument_id,
+        timeframe=timeframe,
+        calendar_binding=(binding if inst.exchange != "SAMPLE" else None),
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
     )
     strat = _build_strategy_for_code(
         key,
@@ -349,6 +496,52 @@ def generate_signals_for_instrument(
     return generated
 
 
+def _validate_trading_session_for_order_or_fill(
+    binding: PinnedExchangeCalendar,
+    *,
+    exchange: str,
+    timeframe: str,
+    event_utc: datetime | None,
+    action_label: str,
+) -> None:
+    exch = normalize_exchange_code(exchange)
+    tf = timeframe.strip().lower()
+    require_windows = tf not in {"1d", "1w"}
+    if exch in INDIAN_EQUITY_EXCHANGES:
+        target_utc = event_utc or datetime.now(timezone.utc)
+        ist_dt = target_utc.astimezone(MARKET_TZ)
+        resolved_sess = binding.calendar.resolve_session(
+            exch,
+            ist_dt.date(),
+            version_seq=binding.version_seq,
+            require_verified_windows=True,
+        )
+        if not resolved_sess.is_open:
+            raise ValueError(
+                f"Exchange {exch} is closed on {ist_dt.date().isoformat()} "
+                f"({resolved_sess.session_type.value}); {action_label} rejected."
+            )
+        if require_windows and not binding.calendar.is_timestamp_in_session(
+            exch,
+            target_utc,
+            timeframe=tf,
+            version_seq=binding.version_seq,
+        ):
+            raise ValueError(
+                f"Timestamp {ist_dt.isoformat()} is outside verified {exch} session windows; "
+                f"{action_label} rejected."
+            )
+        return
+
+    if event_utc is not None:
+        ist_dt = event_utc.astimezone(MARKET_TZ)
+        binding.calendar.resolve_session(
+            "SAMPLE",
+            ist_dt.date(),
+            require_verified_windows=require_windows,
+        )
+
+
 def evaluate_entry_risk_for_account(
     session: Session,
     *,
@@ -361,6 +554,8 @@ def evaluate_entry_risk_for_account(
     as_of: datetime | None = None,
     mark_prices: dict[str, Decimal] | None = None,
     strict_baseline: bool = False,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> tuple[RiskDecision, EntryApproval]:
     """Run central Risk Engine evaluation against persisted account state and record RiskDecision."""
     account, limit_row = get_account_with_limits(session, account_id)
@@ -370,6 +565,13 @@ def evaluate_entry_risk_for_account(
     inst = session.get(Instrument, instrument_id)
     if inst is None:
         raise LookupError(f"Instrument not found: {instrument_id}")
+
+    calendar_binding = resolve_exchange_calendar(
+        session,
+        exchange=inst.exchange,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
+    )
 
     sig_row: Signal | None = None
     timeframe = "1d"
@@ -387,7 +589,17 @@ def evaluate_entry_risk_for_account(
 
     resolved_series = resolve_candles_as_bars(session, instrument=inst, timeframe=timeframe)
     bars = resolved_series.bars
-    data_issues = _series_issues_for_instrument(inst, bars, timeframe=timeframe)
+    data_issues = (
+        _series_issues_for_instrument(
+            inst,
+            bars,
+            timeframe=timeframe,
+            session=session,
+            calendar_binding=calendar_binding,
+        )
+        if bars
+        else ["empty bar series"]
+    )
     data_ok = not data_issues
 
     resolved_close: Decimal
@@ -424,6 +636,9 @@ def evaluate_entry_risk_for_account(
             mark_prices=resolved_marks or None,
             strict_baseline=strict_baseline,
             refresh_existing=True,
+            exchange=inst.exchange,
+            calendar_version_seq=calendar_binding.version_seq,
+            calendar_port=calendar_binding.calendar,
         )
     except (LookupError, ValueError) as exc:
         budget = money(portfolio.cash * limits.risk_fraction, allow_negative=False)
@@ -441,6 +656,7 @@ def evaluate_entry_risk_for_account(
             account_id=account.id,
             signal_id=sig_row.id if sig_row else None,
             approval=approval,
+            **calendar_binding.provenance_kwargs(),
         )
         record_audit(
             session,
@@ -506,6 +722,7 @@ def evaluate_entry_risk_for_account(
         account_id=account.id,
         signal_id=sig_row.id if sig_row else None,
         approval=approval,
+        **calendar_binding.provenance_kwargs(),
     )
     record_audit(
         session,
@@ -533,6 +750,8 @@ def submit_paper_order(
     stop_price: Decimal | None = None,
     idempotency_key: str | None = None,
     submitted_at: datetime | str | None = None,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> Order:
     """Create a pending paper order linked to account, instrument, signal, and risk decision."""
     if live_order_routing_enabled():
@@ -542,6 +761,13 @@ def submit_paper_order(
     if inst is None:
         raise LookupError(f"Instrument not found: {instrument_id}")
 
+    calendar_binding = resolve_exchange_calendar(
+        session,
+        exchange=inst.exchange,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
+    )
+
     sub_ts: datetime | None = None
     if submitted_at is not None:
         sub_ts = (
@@ -549,11 +775,23 @@ def submit_paper_order(
             if isinstance(submitted_at, datetime)
             else parse_timestamp(submitted_at).astimezone(timezone.utc)
         )
+
+    _validate_trading_session_for_order_or_fill(
+        calendar_binding,
+        exchange=inst.exchange,
+        timeframe=timeframe,
+        event_utc=sub_ts,
+        action_label="paper order submission",
+    )
+
     daily_session = ensure_daily_risk_session(
         session,
         account_id=account_id,
         as_of=sub_ts,
         refresh_existing=True,
+        exchange=inst.exchange,
+        calendar_version_seq=calendar_binding.version_seq,
+        calendar_port=calendar_binding.calendar,
     )
     if side.strip().lower() == "buy" and daily_session.risk_status != "within_limits":
         raise ValueError(f"Daily risk session blocked new buy order: {daily_session.risk_status}")
@@ -596,6 +834,7 @@ def submit_paper_order(
         reason="submitted",
         idempotency_key=idempotency_key,
         submitted_at=sub_ts,
+        **calendar_binding.provenance_kwargs(),
     )
     recalculate_daily_risk_session(
         session,
@@ -620,6 +859,8 @@ def execute_paper_order(
     fill_time: datetime | str | None = None,
     exit_reason: str = "manual_exit",
     costs: CostSchedule = DEMO_V1,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> Order:
     """Atomically execute a pending/partial paper order, updating cash, position, and journal."""
     if live_order_routing_enabled():
@@ -637,6 +878,38 @@ def execute_paper_order(
     inst = session.get(Instrument, order.instrument_id)
     if inst is None:
         raise LookupError(f"Instrument not found: {order.instrument_id}")
+
+    pinned_seq = calendar_version_seq
+    if (
+        pinned_seq is None
+        and order.calendar_mode == CalendarMode.VERIFIED_REGISTRY.value
+        and order.calendar_version_seq is not None
+    ):
+        pinned_seq = order.calendar_version_seq
+    calendar_binding = resolve_exchange_calendar(
+        session,
+        exchange=inst.exchange,
+        calendar_version_seq=pinned_seq,
+        calendar_port=calendar_port,
+    )
+
+    if fill_time is None:
+        exec_time = datetime.now(timezone.utc)
+        explicit_exec_utc: datetime | None = None
+    elif isinstance(fill_time, datetime):
+        exec_time = fill_time.astimezone(timezone.utc)
+        explicit_exec_utc = exec_time
+    else:
+        exec_time = parse_timestamp(fill_time).astimezone(timezone.utc)
+        explicit_exec_utc = exec_time
+
+    _validate_trading_session_for_order_or_fill(
+        calendar_binding,
+        exchange=inst.exchange,
+        timeframe=order.timeframe,
+        event_utc=explicit_exec_utc,
+        action_label="paper order execution",
+    )
 
     remaining_qty = order.requested_quantity - order.filled_quantity
     if remaining_qty <= 0:
@@ -661,19 +934,15 @@ def execute_paper_order(
     fees = fee_cash(notional, costs.fee_bps)
     slip_cost = money(abs(exec_price - raw_price) * Decimal(remaining_qty), allow_negative=False)
 
-    if fill_time is None:
-        exec_time = datetime.now(timezone.utc)
-    elif isinstance(fill_time, datetime):
-        exec_time = fill_time.astimezone(timezone.utc)
-    else:
-        exec_time = parse_timestamp(fill_time).astimezone(timezone.utc)
-
     # Snapshot opening session baseline BEFORE mutating cash, positions, or executions.
     daily_session = ensure_daily_risk_session(
         session,
         account_id=account.id,
         as_of=exec_time,
         refresh_existing=False,
+        exchange=inst.exchange,
+        calendar_version_seq=calendar_binding.version_seq,
+        calendar_port=calendar_binding.calendar,
     )
 
     record_execution(
@@ -685,6 +954,7 @@ def execute_paper_order(
         slippage=slip_cost,
         filled_at=exec_time,
         reason="filled",
+        **calendar_binding.provenance_kwargs(),
     )
 
     if order.side == "buy":
@@ -788,6 +1058,7 @@ def execute_paper_order(
             ),
             fee_schedule=costs.code,
             data_source=latest_bar.source if latest_bar else "sample_file",
+            **calendar_binding.provenance_kwargs(),
         )
 
     summary = get_portfolio_summary(
@@ -815,8 +1086,11 @@ def close_open_position(
     *,
     position_id: str,
     fill_price: Decimal | None = None,
+    fill_time: datetime | str | None = None,
     exit_reason: str = "manual_exit",
     costs: CostSchedule = DEMO_V1,
+    calendar_version_seq: int | None = None,
+    calendar_port: ExchangeCalendarPort | None = None,
 ) -> Order:
     """Create and execute a paper sell order to close an open position atomically."""
     pos = session.get(Position, position_id)
@@ -825,10 +1099,38 @@ def close_open_position(
     if pos.status != "open":
         raise ValueError(f"Position {pos.id} is already closed.")
 
+    inst = session.get(Instrument, pos.instrument_id)
+    if inst is None:
+        raise LookupError(f"Instrument not found: {pos.instrument_id}")
+
+    calendar_binding = resolve_exchange_calendar(
+        session,
+        exchange=inst.exchange,
+        calendar_version_seq=calendar_version_seq,
+        calendar_port=calendar_port,
+    )
+
+    explicit_utc: datetime | None = None
+    if fill_time is not None:
+        explicit_utc = (
+            fill_time.astimezone(timezone.utc)
+            if isinstance(fill_time, datetime)
+            else parse_timestamp(fill_time).astimezone(timezone.utc)
+        )
+
+    _validate_trading_session_for_order_or_fill(
+        calendar_binding,
+        exchange=inst.exchange,
+        timeframe="1d",
+        event_utc=explicit_utc,
+        action_label="position close",
+    )
+
+    effective_date = (explicit_utc or datetime.now(timezone.utc)).astimezone(MARKET_TZ).date()
     apply_corporate_actions_to_position(
         session,
         position=pos,
-        as_of_date=datetime.now(timezone.utc).astimezone(MARKET_TZ).date(),
+        as_of_date=effective_date,
         actor="paper_execution",
     )
 
@@ -846,11 +1148,16 @@ def close_open_position(
         requested_quantity=pos.quantity,
         status="pending",
         reason=exit_reason,
+        submitted_at=explicit_utc,
+        **calendar_binding.provenance_kwargs(),
     )
     return execute_paper_order(
         session,
         order_id=sell_order.id,
         fill_price=fill_price,
+        fill_time=fill_time,
         exit_reason=exit_reason,
         costs=costs,
+        calendar_version_seq=calendar_binding.version_seq,
+        calendar_port=calendar_binding.calendar,
     )

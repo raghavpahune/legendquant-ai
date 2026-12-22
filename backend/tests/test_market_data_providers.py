@@ -17,6 +17,7 @@ from app.database.session import make_engine, make_session_factory, session_scop
 from app.main import create_app
 from app.market_data.bars import Bar
 from app.market_data.calendar import (
+    CalendarCoverageError,
     KNOWN_NSE_BSE_HOLIDAYS,
     MARKET_TZ,
     is_indian_session_time,
@@ -24,6 +25,7 @@ from app.market_data.calendar import (
     normalize_exchange_symbol,
     normalize_market_timestamp,
 )
+from calendar_test_helpers import build_test_calendar_port, seed_test_verified_calendar
 from app.market_data.providers import (
     AngelOneSmartApiProvider,
     CorporateActionRecord,
@@ -122,23 +124,44 @@ def test_timestamp_normalization_and_nse_holiday_sessions() -> None:
     # Naive broker datetime explicitly interpreted as IST
     assert normalize_market_timestamp("2024-01-22 10:30:00") == "2024-01-22T10:30:00+05:30"
 
-    assert is_indian_session_time("2024-01-22T10:15:00+05:30", exchange="NSE", timeframe="5m")
-    assert not is_indian_session_time("2024-01-22T16:00:00+05:30", exchange="NSE", timeframe="5m")
-    assert not is_indian_session_time("2024-01-21T10:15:00+05:30", exchange="NSE", timeframe="5m")
+    cal_port = build_test_calendar_port(years=(2024,))
+    with pytest.raises(CalendarCoverageError):
+        is_indian_session_time("2024-01-23T10:15:00+05:30", exchange="NSE", timeframe="5m")
+    with pytest.raises(CalendarCoverageError):
+        missing_exchange_sessions(["2024-01-24T09:15:00+05:30"], exchange="NSE", timeframe="1d")
 
-    # 2024-01-26 is Republic Day (known NSE/BSE holiday), so jumping 25 -> 29 has NO missing session
+    assert is_indian_session_time(
+        "2024-01-23T10:15:00+05:30", exchange="NSE", timeframe="5m", calendar=cal_port
+    )
+    assert not is_indian_session_time(
+        "2024-01-22T10:15:00+05:30", exchange="NSE", timeframe="5m", calendar=cal_port
+    )  # Verified holiday closed in 2024 fixture
+    assert not is_indian_session_time(
+        "2024-01-23T16:00:00+05:30", exchange="NSE", timeframe="5m", calendar=cal_port
+    )
+    assert not is_indian_session_time(
+        "2024-01-21T10:15:00+05:30", exchange="NSE", timeframe="5m", calendar=cal_port
+    )
+
+    # 2024-01-26 is Republic Day (verified closed holiday in fixture), so jumping 25 -> 29 has NO missing session
     present_with_holiday = [
         "2024-01-24T09:15:00+05:30",
         "2024-01-25T09:15:00+05:30",
         "2024-01-29T09:15:00+05:30",
     ]
-    assert missing_exchange_sessions(present_with_holiday, exchange="NSE", timeframe="1d") == []
+    assert (
+        missing_exchange_sessions(
+            present_with_holiday, exchange="NSE", timeframe="1d", calendar=cal_port
+        )
+        == []
+    )
 
     # Removing 2024-01-25 detects 1 genuinely missing trading session (not the holiday!)
     assert missing_exchange_sessions(
         ["2024-01-24T09:15:00+05:30", "2024-01-29T09:15:00+05:30"],
         exchange="NSE",
         timeframe="1d",
+        calendar=cal_port,
     ) == ["2024-01-25"]
 
 
@@ -220,6 +243,7 @@ def test_licensed_csv_ingestion_corporate_actions_and_idempotency(tmp_path: Path
     from app.database.session import create_schema
 
     create_schema(engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
 
     with session_scope(factory) as session:
         summary = ingest_from_provider(
@@ -609,6 +633,7 @@ def test_api_mappings_missing_session_controls_and_full_strategy_regression(tmp_
     settings = Settings(database_url=db_url, api_token="p4d-token")
     engine = make_engine(db_url)
     app = create_app(settings=settings, engine=engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
 
     mock_provider: MockMarketDataProvider = app.state.provider_registry.get("mock")
     infy_bars = _build_nse_daily_bars(
@@ -872,6 +897,7 @@ def test_stored_mapping_resolves_broker_token_automatically(tmp_path: Path) -> N
     from app.database.session import create_schema
 
     create_schema(engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
     factory = make_session_factory(engine)
 
     seen_urls: list[str] = []
@@ -932,6 +958,7 @@ def test_data_coverage_provider_health_logs_and_duplicate_overlap_guard(tmp_path
     settings = Settings(database_url=db_url, api_token="p4e-token")
     engine = make_engine(db_url)
     app = create_app(settings=settings, engine=engine)
+    seed_test_verified_calendar(engine, years=(2024, 2025, 2026))
 
     mock_provider: MockMarketDataProvider = app.state.provider_registry.get("mock")
     nse_bars = _build_nse_daily_bars(symbol="RELIANCE", exchange="NSE", source="mock", trading_days=8)

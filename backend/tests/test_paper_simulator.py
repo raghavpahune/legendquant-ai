@@ -327,3 +327,68 @@ def test_simulator_safely_handles_corrupt_nan_bar_without_crashing(zero_costs: C
     assert res.data_issues != []
     assert res.open_quantity == 0
     assert res.total_equity == Decimal("1000000.00")
+
+
+def test_aud_maj_02_simulator_check_missing_sessions_and_extra_issues(
+    zero_costs: CostSchedule,
+    sample_csv_path: Path,
+) -> None:
+    # 1. Existing callers omit new params and get bit-for-bit identical deterministic output.
+    baseline_res = simulate(load_sample_bars(sample_csv_path))
+    assert baseline_res.data_issues == []
+    assert baseline_res.ending_cash == Decimal("989260.67")
+    assert len(baseline_res.trades) == 1
+
+    # 2. Naive weekday gap check flags Republic Day (Fri 2024-01-26) by default,
+    #    while check_missing_sessions=False matches explicit holidays={2024-01-26} identically.
+    warmup_dates = [
+        date(2024, 1, d) for d in (12, 15, 16, 17, 18, 19, 22, 23, 24, 25)
+    ]
+    bars = [
+        make_bar(f"{d.isoformat()}T09:15:00+05:30", "100", "100.5", "99.5", "100", 1000)
+        for d in warmup_dates
+    ]
+    # Skip Fri 2024-01-26 (verified exchange holiday), then cross above SMA on Mon Jan 29 and enter Jan 30.
+    bars.append(make_bar("2024-01-29T09:15:00+05:30", "100", "110.5", "99.5", "110", 5000))
+    bars.append(make_bar("2024-01-30T09:15:00+05:30", "110", "111.0", "109.5", "110.5", 10000))
+
+    default_res = simulate(bars, costs=zero_costs)
+    assert default_res.data_issues == ["missing trading sessions: 2024-01-26"]
+    assert default_res.risk_events[0].verdict == "rejected"
+    assert default_res.entry_order_count == 0
+
+    holiday_aware_res = simulate(bars, costs=zero_costs, holidays={date(2024, 1, 26)})
+    cal_validated_res = simulate(bars, costs=zero_costs, check_missing_sessions=False)
+    assert cal_validated_res.data_issues == []
+    assert cal_validated_res.entry_order_count == 1
+    assert cal_validated_res.ending_cash == holiday_aware_res.ending_cash
+    assert cal_validated_res.open_quantity == holiday_aware_res.open_quantity
+    assert cal_validated_res.total_equity == holiday_aware_res.total_equity
+
+    # 3. extra_data_issues preserves caller calendar findings (deduplicated, strips blanks) and blocks entry.
+    with_extra = simulate(
+        bars,
+        costs=zero_costs,
+        check_missing_sessions=False,
+        extra_data_issues=[
+            "missing trading sessions: 2024-01-25",
+            "  ",
+            "missing trading sessions: 2024-01-25",
+        ],
+    )
+    assert with_extra.data_issues == ["missing trading sessions: 2024-01-25"]
+    assert with_extra.risk_events[0].verdict == "rejected"
+    assert with_extra.entry_order_count == 0
+
+    # 4. Other quality checks (duplicate timestamps, OHLCV errors, bad status) still run with check_missing_sessions=False.
+    dup_bars = list(bars) + [make_bar("2024-01-30T09:15:00+05:30", "110", "111", "109", "110", 5000)]
+    dup_res = simulate(dup_bars, costs=zero_costs, check_missing_sessions=False)
+    assert any(i.startswith("duplicate timestamps:") for i in dup_res.data_issues)
+    assert dup_res.entry_order_count == 0
+
+    bad_status_bars = list(bars[:-1]) + [
+        make_bar("2024-01-30T09:15:00+05:30", "110", "111", "109", "110", 5000, quality_status="corrupt")
+    ]
+    bad_res = simulate(bad_status_bars, costs=zero_costs, check_missing_sessions=False)
+    assert any(i.startswith("invalid bars:") for i in bad_res.data_issues)
+    assert bad_res.entry_order_count == 0

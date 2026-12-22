@@ -19,6 +19,7 @@ from app.strategies.legends.weinstein import (
     WeinsteinStage,
     WeinsteinStageAnalysisStrategy,
 )
+from calendar_test_helpers import as_sample_weekday_bars
 
 
 def _series_from_closes(
@@ -261,8 +262,8 @@ def test_weinstein_anti_lookahead_and_api_paper_workflow_integration(tmp_path: P
 
     try:
         with session_scope(app.state.session_factory) as session:
-            inst, _ = ingest_bars(session, asset_d)
-            bench_inst, _ = ingest_bars(session, bench_d)
+            inst, _ = ingest_bars(session, as_sample_weekday_bars(asset_d))
+            bench_inst, _ = ingest_bars(session, as_sample_weekday_bars(bench_d))
             inst_id = inst.id
             bench_id = bench_inst.id
 

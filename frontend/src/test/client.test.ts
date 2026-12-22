@@ -273,4 +273,39 @@ describe('LegendQuantClient', () => {
     );
     vi.unstubAllGlobals();
   });
+
+  it('supports optional calendar_version_seq on listDataCoverage and research payloads while leaving scanInstruments active-only', async () => {
+    const seen: Array<{ url: string; method: string; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? String(init.body) : undefined,
+        });
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const client = new LegendQuantClient('http://127.0.0.1:8000', 'tok-maj03');
+    await client.listDataCoverage();
+    await client.listDataCoverage(2);
+    await client.scanInstruments('1d');
+    await client.runResearchBacktest({
+      strategy_code: 'quant_momentum',
+      calendar_version_seq: 2,
+    });
+
+    expect(seen).toHaveLength(4);
+    expect(seen[0].url).toBe('http://127.0.0.1:8000/api/v1/market-data/coverage');
+    expect(seen[1].url).toBe('http://127.0.0.1:8000/api/v1/market-data/coverage?calendar_version_seq=2');
+    expect(seen[2].url).toBe('http://127.0.0.1:8000/api/v1/market-data/scan');
+    expect(JSON.parse(seen[2].body ?? '{}')).toEqual({ timeframe: '1d' });
+    expect(JSON.parse(seen[3].body ?? '{}')).toMatchObject({
+      strategy_code: 'quant_momentum',
+      calendar_version_seq: 2,
+    });
+    vi.unstubAllGlobals();
+  });
 });

@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from app.core.money import to_decimal
 from app.market_data.bars import Bar
+from app.market_data.calendar import MARKET_TZ, ExchangeCalendarPort, normalize_market_datetime
 from app.market_data.quality import parse_timestamp
 
 
@@ -652,22 +653,82 @@ def relative_volume_series(bars: Sequence[Bar], period: int = 20) -> list[Decima
     return out
 
 
+def filter_bars_by_session_calendar(
+    bars: Sequence[Bar],
+    *,
+    calendar_port: ExchangeCalendarPort,
+    exchange: str | None = None,
+    timeframe: str = "1d",
+    calendar_version_seq: int | None = None,
+) -> list[Bar]:
+    """Causally filter bars to verified open exchange sessions with zero look-ahead.
+
+    Inspects each bar in chronological sequence using only that bar's exchange/timestamp
+    and pinned calendar snapshot. Raises Step 1A domain errors fail-closed on unverified
+    coverage or unverified intraday session windows.
+    """
+    tf = timeframe.strip().lower()
+    require_windows = tf not in {"1d", "1w"}
+    out: list[Bar] = []
+    for bar in bars:
+        exch = exchange or bar.exchange
+        if require_windows:
+            if calendar_port.is_timestamp_in_session(
+                exch,
+                bar.bar_time,
+                timeframe=tf,
+                version_seq=calendar_version_seq,
+            ):
+                out.append(bar)
+        else:
+            ist_date = normalize_market_datetime(bar.bar_time).date()
+            if calendar_port.is_trading_day(exch, ist_date, version_seq=calendar_version_seq):
+                out.append(bar)
+    return out
+
+
 def align_benchmark_date_indices(
     asset_bars: Sequence[Bar],
     benchmark_bars: Sequence[Bar],
+    *,
+    calendar_port: ExchangeCalendarPort | None = None,
+    asset_exchange: str | None = None,
+    benchmark_exchange: str | None = None,
+    calendar_version_seq: int | None = None,
 ) -> list[int]:
     """Two-pointer O(N + M) mapping from each asset bar index to latest causal benchmark index (`-1` if none)."""
-    from app.market_data.calendar import MARKET_TZ
-
     if not benchmark_bars:
+        if calendar_port is not None:
+            for bar in asset_bars:
+                a_date = _parse_utc_cached(bar.bar_time).astimezone(MARKET_TZ).date()
+                calendar_port.is_trading_day(
+                    asset_exchange or bar.exchange,
+                    a_date,
+                    version_seq=calendar_version_seq,
+                )
         return [-1] * len(asset_bars)
+
     bench_dates = [_parse_utc_cached(b.bar_time).astimezone(MARKET_TZ).date() for b in benchmark_bars]
     m = len(bench_dates)
-    b_ptr = -1
+    scan_ptr = -1
+    last_valid_idx = -1
     out: list[int] = [-1] * len(asset_bars)
     for i, bar in enumerate(asset_bars):
         a_date = _parse_utc_cached(bar.bar_time).astimezone(MARKET_TZ).date()
-        while b_ptr + 1 < m and bench_dates[b_ptr + 1] <= a_date:
-            b_ptr += 1
-        out[i] = b_ptr
+        if calendar_port is not None:
+            a_exch = asset_exchange or bar.exchange
+            calendar_port.is_trading_day(a_exch, a_date, version_seq=calendar_version_seq)
+        while scan_ptr + 1 < m and bench_dates[scan_ptr + 1] <= a_date:
+            scan_ptr += 1
+            if calendar_port is None:
+                last_valid_idx = scan_ptr
+            else:
+                b_exch = benchmark_exchange or benchmark_bars[scan_ptr].exchange
+                if calendar_port.is_trading_day(
+                    b_exch,
+                    bench_dates[scan_ptr],
+                    version_seq=calendar_version_seq,
+                ):
+                    last_valid_idx = scan_ptr
+        out[i] = last_valid_idx
     return out
